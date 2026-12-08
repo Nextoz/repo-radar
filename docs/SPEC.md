@@ -61,10 +61,16 @@ for enrichment. Still open, in this order:
    run is granted an allowance (at most `JUDGE_RUN_ALLOWANCE_USD`) by the
    keyless collect job before the judge starts; a grant stays charged in full
    until the run's real cost is saved. Each call reserves its worst case,
-   with input bounded by the request's UTF-8 bytes, and no SDK retries. Failed
-   attempts count towards the run limit, a rejected key stops the run and fails
-   the job, and a run stops when the UTC day changes. Unjudged repos are taken
-   before judged ones are re-checked; a cut-off answer is retried once.
+   with input bounded by the request's UTF-8 bytes, and no SDK retries. A
+   local run grants itself an allowance from what is left of the day, and a
+   grant pays for one run only. Failed attempts count towards the run limit; a
+   client error (bad key, no credit, spend limit) or three failures in a row
+   stop the run and fail the job, and a run stops when the UTC day changes.
+   Unjudged repos are taken before judged ones are re-checked, re-checks rotate
+   every hour, and a cut-off answer is retried once. Records are written by
+   rename, so a crash cannot leave half a file. Known limits: two local runs at
+   the same moment are not serialized, and the 1,000-token request overhead is
+   an assumed bound.
    Star counts are not sent, so growth alone never re-runs the judge. The site
    ranks only judgements made with the current profile, prompt and model.
    **Still open:** three real structured-output calls, recorded as fixtures
