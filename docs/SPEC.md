@@ -55,6 +55,21 @@ for enrichment. Still open, in this order:
    `fit` where judgements exist and says the ranking is AI and not yet
    measured against the owner's ratings; otherwise it keeps the keyword
    ranking, labelled as such. Cards label the AI summary as AI text.
+   *Built 9 Dec, waiting for API credits.* Claude Haiku 5.5 (owner's choice).
+   The judge runs in its own job with read-only repository access; only its
+   judge step gets the key, and a keyless job commits its output. Each Actions
+   run is granted an allowance (at most `JUDGE_RUN_ALLOWANCE_USD`) by the
+   keyless collect job before the judge starts; a grant stays charged in full
+   until the run's real cost is saved. Each call reserves its worst case,
+   with input bounded by the request's UTF-8 bytes, and no SDK retries. Failed
+   attempts count towards the run limit, a rejected key stops the run and fails
+   the job, and a run stops when the UTC day changes. Unjudged repos are taken
+   before judged ones are re-checked; a cut-off answer is retried once.
+   Star counts are not sent, so growth alone never re-runs the judge. The site
+   ranks only judgements made with the current profile, prompt and model.
+   **Still open:** three real structured-output calls, recorded as fixtures
+   with usage, latency and a repeated prefix to confirm caching, once the
+   project has API credits.
 3. **X-ray explanation (WP8, minimal).** One demo repository at one pinned
    commit, run on the owner's PC (`python -m radar xray-explain`), committed
    to the data branch under `xray/` with `graph.json`, `xray.json` and

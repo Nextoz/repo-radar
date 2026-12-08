@@ -31,6 +31,30 @@ def cmd_detect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_judge(args: argparse.Namespace) -> int:
+    from . import judge
+
+    try:
+        summary = judge.run(args.data, args.profile, run_id=args.run)
+    except (OSError, ValueError) as error:
+        print(f"judge: {error}", file=sys.stderr)
+        return 1
+    # A missing key or a spent budget is a normal stop; an API that rejects every call is not.
+    return 1 if summary["stopped"] in ("api_failure", "no_allowance", "grant_used") else 0
+
+
+def cmd_judge_allowance(args: argparse.Namespace) -> int:
+    from .ai import budget
+
+    try:
+        amount = budget.grant(args.data, args.run, datetime.now(timezone.utc))
+    except (OSError, ValueError) as error:
+        print(f"judge-allowance: {error}", file=sys.stderr)
+        return 1
+    print(f"judge-allowance: ${amount:.4f} granted to run {args.run}")
+    return 0
+
+
 def cmd_site_data(args: argparse.Namespace) -> int:
     from .site import build_data
 
@@ -117,6 +141,17 @@ def main(argv: list[str] | None = None) -> int:
     detector.add_argument("--data", type=Path, required=True)
     detector.add_argument("--replay", action="store_true", help="replay archived observations separately")
     detector.set_defaults(run=cmd_detect)
+
+    judging = commands.add_parser("judge", help="ask the model what each candidate is and how it fits")
+    judging.add_argument("--data", type=Path, required=True)
+    judging.add_argument("--profile", type=Path)
+    judging.add_argument("--run", help="Actions run whose granted allowance limits spending")
+    judging.set_defaults(run=cmd_judge)
+
+    allowance = commands.add_parser("judge-allowance", help="grant one judge run part of today's AI budget")
+    allowance.add_argument("--data", type=Path, required=True)
+    allowance.add_argument("--run", required=True)
+    allowance.set_defaults(run=cmd_judge_allowance)
 
     build = commands.add_parser("build-data", help="prepare the public dashboard data")
     build.add_argument("--data", type=Path, required=True)

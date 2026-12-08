@@ -69,7 +69,10 @@ Only the running collector and detector can produce live alert evidence.
    observations.
 
 The collector, dashboard, keyword lane and parser-verified X-ray run without a
-model key.
+model key. To switch on the AI judge, add an Anthropic API key as the
+repository secret `ANTHROPIC_API_KEY`. The judge then summarises each candidate
+and ranks the **For you** lane by an AI-estimated fit with your interests. It
+spends at most `AI_DAILY_BUDGET_USD` (in `radar/config.py`, default $0.50) a day.
 
 ## Data
 

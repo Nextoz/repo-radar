@@ -223,6 +223,23 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
     now = datetime.now(timezone.utc)
     latest = _read(data_dir / "detect" / "latest.json")
     xrays, xrays_by_id = _load_xrays(data_dir, out)
+    from .judge import config_fingerprint
+
+    # Only judgements made with the current profile, prompt and model are ranked.
+    fingerprint = config_fingerprint(profile)
+    judge_runs = list(store.read_jsonl(data_dir / "judge" / "runs.jsonl"))
+    judge_stop = judge_runs[-1].get("stopped") if judge_runs else None
+    judgements = {}
+    for path in sorted((data_dir / "judge").glob("*.json")):
+        try:
+            record = _read(path)
+        except (OSError, ValueError):
+            continue
+        if (record.get("id") and not record.get("error") and record.get("summary")
+                and record.get("config_sha256") == fingerprint):
+            judgements[record["id"]] = {key: record.get(key) for key in (
+                "summary", "category", "substance", "novelty", "fit", "fit_reason",
+                "injection_suspected", "model", "judged_at")}
     terms = [(term, re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE))
              for term in _profile_terms(profile)]
     cards = {}
@@ -240,7 +257,7 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
         keys.add(key.casefold())
         corpus = f"{name} {item.get('description') or ''} {item.get('language') or ''}"
         matches = [term for term, pattern in terms if pattern.search(corpus)]
-        item.update(key=key, matches=matches, xray=xrays_by_id.get(node_id))
+        item.update(key=key, matches=matches, xray=xrays_by_id.get(node_id), judge=judgements.get(node_id))
         item["fork_ratio"] = round(item["forks"] / item["stars"], 2) if item["stars"] else None
         if len(item.get("series", [])) >= 2:
             signature = (name.split("/")[1].casefold(), tuple(tuple(point) for point in item["series"]))
@@ -258,8 +275,16 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
 
     visible = [item for item in cards.values() if not item.get("excluded_reason")]
     breaking = [item for item in visible if item.get("breakout")]
-    matched = sorted((item for item in visible if item["matches"]),
-                     key=lambda item: (-len(item["matches"]), -(item.get("acceleration") or 0)))
+    eligible = [item for item in visible if (item.get("gain_24h") or 0) >= config.FOR_YOU_MIN_GAIN_24H]
+    judged = [item for item in eligible if item.get("judge")]
+    if judged:
+        for_you_mode = "ai"
+        matched = sorted((item for item in judged if item["judge"]["fit"] >= config.FOR_YOU_MIN_FIT),
+                         key=lambda item: (-item["judge"]["fit"], -(item.get("acceleration") or 0)))
+    else:
+        for_you_mode = "keywords"
+        matched = sorted((item for item in visible if item["matches"]),
+                         key=lambda item: (-len(item["matches"]), -(item.get("acceleration") or 0)))
     health = {
         "snapshot_at": store.iso(newest) if newest else None,
         "built_at": store.iso(now), "watchlist": len(registry) - len(registry.keys() & store.load_gone(data_dir)),
@@ -272,6 +297,8 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
     _json(out / "radar.json", {
         "breaking": breaking[:LANE_LIMIT], "breaking_count": len(breaking),
         "matched": matched[:LANE_LIMIT], "has_profile": bool(terms), "excluded": excluded,
+        "for_you_mode": for_you_mode, "judged_count": len(judged), "eligible_count": len(eligible),
+        "judge_stopped": judge_stop,
         "history_hours": latest.get("history_hours"), "xrays": xrays,
         "repo_keys": [item["key"] for item in cards.values()],
     })
@@ -407,6 +434,13 @@ def _repo_link(row: dict, path: str = "repos/", cards: dict | None = None) -> st
     return f'<a href="{_text(url)}">{name}</a>' if url else name
 
 
+def _ai_summary(judge: dict | None) -> str:
+    if not judge:
+        return ""
+    return (f'<p class="soft"><span class="badge">AI summary</span> {_text(judge["summary"])} '
+            f'<span class="soft">({_text(judge["substance"])})</span></p>')
+
+
 def _card(row: dict, show_match: bool) -> str:
     caption = f'{_text(row.get("language") or "Language unspecified")} · {_number(row.get("stars"))} stars'
     notes = []
@@ -416,13 +450,18 @@ def _card(row: dict, show_match: bool) -> str:
         notes.append('<span class="badge">Seen on Trending</span>')
     if row.get("first_flagged_at"):
         notes.append(f'First flagged {_timestamp(row["first_flagged_at"])}')
-    if show_match:
+    judge = row.get("judge")
+    if show_match and judge:
+        notes.append(f'AI-estimated fit {judge["fit"]}: {_text(judge["fit_reason"])}')
+    elif show_match:
         notes.append(f'Matched {_text(", ".join(row["matches"]))}')
+    if judge and judge.get("injection_suspected"):
+        notes.append('<span class="badge warn">Possible instruction-like text</span>')
     stage = _text(row.get("stage") or "")
     gain = row.get("gain_24h")
     growth = f'{gain:+,.0f} stars / 24 h' if gain is not None else '24 h change unavailable'
     return f"""<article class="card"><div class="row spread"><h3>{_repo_link(row)}</h3><span class="badge">{stage}</span></div>
-<p>{_text(row.get('description') or 'No description provided.')}</p><div class="row">
+<p>{_text(row.get('description') or 'No description provided.')}</p>{_ai_summary(judge)}<div class="row">
 {_chart(row)}<div><div class="pace">{_number(row.get('acceleration'), 1)}×</div><div class="soft">usual pace</div></div></div>
 <div class="row spread soft"><span>{caption}</span><strong>{growth}</strong></div>
 <div class="row soft">{' '.join(notes)}</div></article>"""
@@ -456,8 +495,17 @@ def _radar(radar: dict, score: dict, health: dict) -> str:
         empty = "Waiting for at least 24 hours of snapshot history."
     lanes = _lane("Breaking out", breaking, empty, "Ranked by growth relative to each repository’s usual pace.")
     if radar["has_profile"]:
-        lanes += _lane("For you", matches, "No current candidates match the profile keywords.",
-                       "Keyword matches from the editable interests profile.", show_match=True)
+        if radar.get("for_you_mode") == "ai":
+            lanes += _lane("For you", matches, "No judged candidate fits the interests profile well enough.",
+                           f"Ranked by AI-estimated fit with the interests profile, not yet checked against the "
+                           f"owner’s own ratings. {radar['judged_count']} of {radar['eligible_count']} candidates judged.",
+                           show_match=True)
+        else:
+            lanes += _lane("For you", matches, "No current candidates match the profile keywords.",
+                           "Keyword matches from the editable interests profile. "
+                           + ("AI ranking starts once a model key is set." if radar.get("judge_stopped") == "no_key"
+                              else "No current AI judgements."),
+                           show_match=True)
     exclusions = _table(["Repository", "Reason"], [[_repo_link(row), _text(row["excluded_reason"])] for row in excluded],
                         "No identical same-name growth clusters in the current candidates.")
     xrays = "".join(f'<li><a href="xray/{_text(key)}.html">{_text(name)}</a></li>'
@@ -490,6 +538,16 @@ def _repo(row: dict) -> str:
     dates = ""
     if len(series) >= 2:
         dates = f'<div class="row spread soft">{_timestamp(series[0][0])}{_timestamp(series[-1][0])}</div>'
+    judge = row.get("judge")
+    if judge:
+        facts += [["AI summary", _text(judge["summary"])], ["AI substance", _text(judge["substance"])],
+                  ["AI category", _text(judge["category"])],
+                  ["AI-estimated fit", f'{_number(judge["fit"])}: {_text(judge["fit_reason"])}'],
+                  ["Judged by", f'{_text(judge["model"])} at {_timestamp(judge["judged_at"])}']]
+        if judge.get("novelty"):
+            facts.append(["AI on what is new", _text(judge["novelty"])])
+        if judge.get("injection_suspected"):
+            notes.append("The repository text contains possible instruction-like text. Treat the AI fields with care.")
     return (_hero(name, f'<p>{_text(row.get("description") or "No description provided.")}</p>{link}')
             + f'<section class="stats" aria-label="Growth summary">{stats}</section><div class="details">'
             + f'<section class="panel"><h2>Star history</h2>{_chart(row, large=True)}{dates}</section>'

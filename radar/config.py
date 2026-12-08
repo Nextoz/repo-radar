@@ -17,3 +17,25 @@ STAGE_SPARK_MAX = 100
 STAGE_RISING_MAX = 1000
 CANDIDATE_LIMIT = 300
 LIFETIME_BASELINE_MAX_DAYS = 30  # older repos need 72 h of own history for a baseline
+
+# AI judge (WP5). Prices are USD per million tokens from the model's price list.
+JUDGE_MODEL = "claude-haiku-5-5"
+JUDGE_PROMPT_VERSION = 1
+JUDGE_EFFORT = "low"
+JUDGE_MAX_TOKENS = 2048  # includes the model's thinking tokens
+JUDGE_PER_RUN = 40  # model calls per run; cached repos do not count
+JUDGE_README_FETCHES_PER_RUN = 120
+README_EXCERPT_CHARS = 6000
+AI_DAILY_BUDGET_USD = 0.50
+JUDGE_RUN_ALLOWANCE_USD = 0.10  # granted to one Actions run before it starts
+JUDGE_RETRIES_AFTER_TRUNCATION = 1
+JUDGE_FAILURES_IN_A_ROW = 3  # API errors in a row that end a run as failed
+MODEL_PRICES = {"claude-haiku-5-5": (0.10, 0.50)}
+CACHE_WRITE_FACTOR = 1.25
+CACHE_READ_FACTOR = 0.10
+CATEGORIES = (
+    "developer-tool", "library", "framework", "ai-model-or-agent", "infrastructure",
+    "security", "data", "application", "learning-resource", "list-or-docs", "other",
+)
+SUBSTANCE = ("real-tool", "library", "thin-wrapper", "demo", "list-or-docs", "hype", "unclear")
+FOR_YOU_MIN_FIT = 60  # AI-estimated fit needed to appear in the For you lane
