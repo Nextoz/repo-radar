@@ -82,18 +82,13 @@ jobs:
       - name: Health check
         run: python -m radar status --data data
 
-  publish:
+  build_site:
     needs: collect
     if: needs.collect.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      artifact_name: github-pages-${{ github.run_attempt }}
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -111,10 +106,6 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Configure GitHub Pages
-        id: pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
-
       - name: Render Repo Radar
         run: |
           mkdir -p "$RUNNER_TEMP/radar-source"
@@ -126,8 +117,37 @@ jobs:
       - name: Upload the site
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/radar-publish
+
+  publish:
+    needs: build_site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Wait for GitHub to list the site artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: ${{ needs.build_site.outputs.artifact_name }}
+        run: |
+          for attempt in {1..12}; do
+            if count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" -f "name=$ARTIFACT_NAME" --jq '.artifacts | map(select(.expired == false)) | length') && [ "$count" -eq 1 ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Pages artifact $ARTIFACT_NAME is unavailable" >&2
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        with:
+          artifact_name: ${{ needs.build_site.outputs.artifact_name }}

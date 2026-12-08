@@ -158,5 +158,11 @@ contained 39,627 rows and took 342 seconds in the previous collector. The new
 detector processed the full archive in 32 seconds and found 687 historical
 signals. The first live-mode test on the copied archive produced zero alerts.
 The dashboard rendered from captured data using the standard library. The
-Python X-ray was checked against a pinned Repo Radar source export. The daily
-established sweep still needs a measured production run.
+Python X-ray was checked against a pinned Repo Radar source export.
+
+Production run 64 recorded 67,231 repos in 11 minutes 21 seconds, including
+27,695 from the established sweep. It used 751 API calls and finished without
+collector errors. The detector started at 17:38:42 UTC and wrote its initial
+checkpoint with zero live alerts. GitHub accepted the site upload but the
+deployment job could not see the artifact immediately. The workflow now builds
+and deploys in separate jobs and checks artifact visibility before deployment.
