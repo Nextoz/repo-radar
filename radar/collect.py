@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import github, store
+from .config import ESTABLISHED_MIN_STARS, ESTABLISHED_PUSHED_DAYS
 
 DISCOVERY_DAYS = 30
 MIN_STARS = 10
@@ -86,18 +87,26 @@ Gql = Callable[[str, dict[str, Any]], tuple[dict[str, Any], list[dict[str, Any]]
 class RunReport:
     started_at: str
     discovered: int = 0
+    skipped: bool = False
+    established_ok: bool | None = None
+    established_rows: int = 0
+    truncated_established: list[str] = field(default_factory=list)
     new_repos: int = 0
     refreshed: int = 0
     gone: int = 0
     snapshot_rows: int = 0
     snapshot_file: str = ""
     trending_rows: int = 0
+    trending_started_at: str | None = None
+    trending_finished_at: str | None = None
+    trending_ok: bool = False
     truncated_days: list[str] = field(default_factory=list)
     api_calls: int = 0
     rate_cost: int = 0
     rate_remaining: int | None = None
     errors: list[str] = field(default_factory=list)
     finished_at: str = ""
+    duration_seconds: float = 0.0
 
     @property
     def ok(self) -> bool:
@@ -218,26 +227,91 @@ def parse_trending(page: str) -> list[dict[str, Any]]:
 def search_day(gql: Gql, day: str, pause: Callable[[float], None]) -> Fetched:
     """All repos created on `day` with at least MIN_STARS stars."""
     query = f"created:{day} stars:>={MIN_STARS} sort:stars-desc"
+    return _search(gql, query, day, pause)
+
+
+def _search(
+    gql: Gql,
+    query: str,
+    label: str,
+    pause: Callable[[float], None],
+    *,
+    split_overflow: bool = False,
+) -> Fetched:
     out = Fetched()
     cursor = None
+    returned = 0
     try:
         while True:
             data, errors = gql(SEARCH_QUERY, {"q": query, "after": cursor})
             if errors:
-                out.errors.append(f"search {day}: {errors[0].get('message', 'error')}")
+                out.errors.append(f"search {label}: {errors[0].get('message', 'error')}")
             out.note(data)
             result = data["search"]
             out.total = result["repositoryCount"]
-            _keep_valid(result["nodes"], out, f"search {day}")
-            if not result["pageInfo"]["hasNextPage"]:
+            nodes = result["nodes"]
+            _keep_valid(nodes, out, f"search {label}")
+            returned += len(nodes)
+            if split_overflow and out.total > SEARCH_RESULT_CAP:
                 break
-            cursor = result["pageInfo"]["endCursor"]
+            if returned >= SEARCH_RESULT_CAP or not result["pageInfo"]["hasNextPage"]:
+                break
+            next_cursor = result["pageInfo"]["endCursor"]
+            if not next_cursor or next_cursor == cursor or not nodes:
+                raise ValueError("pagination did not advance")
+            cursor = next_cursor
             pause(PAUSE_SECONDS)
     except Exception as error:  # noqa: BLE001 - a worker must never take the run down
         # Covers failed calls and unexpected shapes such as `"search": null`.
         # Pages fetched before the failure are kept.
-        out.errors.append(f"search {day}: {_describe(error)}")
+        out.errors.append(f"search {label}: {_describe(error)}")
     return out
+
+
+def _search_established(
+    pool: ThreadPoolExecutor,
+    gql: Gql,
+    now: datetime,
+    pause: Callable[[float], None],
+    report: RunReport,
+) -> dict[str, dict[str, Any]]:
+    """Split overfull queries into disjoint star ranges, then page the leaves."""
+    since = (now - timedelta(days=ESTABLISHED_PUSHED_DAYS)).astimezone(timezone.utc).date().isoformat()
+
+    def fetch(bounds: tuple[int, int | None]) -> tuple[str, Fetched]:
+        low, high = bounds
+        if high is None:
+            stars = f">={low}"
+        elif low == high:
+            stars = str(low)
+        else:
+            stars = f"{low}..{high}"
+        query = f"stars:{stars} pushed:>={since} fork:true sort:stars-desc"
+        return stars, _search(gql, query, f"established {stars}", pause, split_overflow=low != high)
+
+    errors_before = len(report.errors)
+    repos: dict[str, dict[str, Any]] = {}
+    pending: list[tuple[int, int | None]] = [(ESTABLISHED_MIN_STARS, None)]
+    while pending:
+        ranges, pending = pending, []
+        for (low, high), (stars, fetched) in zip(ranges, pool.map(fetch, ranges)):
+            _merge(report, fetched)
+            for repo in fetched.repos:
+                # The search index can lag behind the current repository counts.
+                pushed_at = repo["pushed_at"]
+                if repo["stars"] >= ESTABLISHED_MIN_STARS and pushed_at and pushed_at[:10] >= since:
+                    repos.setdefault(repo["id"], repo)
+            if fetched.total <= SEARCH_RESULT_CAP:
+                continue
+            if low == high:
+                report.truncated_established.append(stars)
+                report.errors.append(f"search established {stars}: more than {SEARCH_RESULT_CAP} results")
+                continue
+            split = low * 2 - 1 if high is None else (low + high) // 2
+            pending.extend(((low, split), (split + 1, high)))
+    report.established_ok = len(report.errors) == errors_before
+    report.established_rows = len(repos)
+    return repos
 
 
 def lookup_by_name(gql: Gql, names: list[str]) -> Fetched:
@@ -260,8 +334,11 @@ def lookup_by_name(gql: Gql, names: list[str]) -> Fetched:
         + "rateLimit { cost remaining resetAt } }"
     )
     try:
-        data, _errors = gql(query, variables)  # a missing repo is null plus an error: fine
+        data, errors = gql(query, variables)
         out.note(data)
+        for error in errors:
+            if error.get("type") != "NOT_FOUND":
+                out.errors.append(f"trending lookup: {error.get('message', 'error')}")
         nodes = [node for key, node in data.items() if key != "rateLimit"]
     except Exception as error:  # noqa: BLE001
         out.errors.append(f"trending lookup: {_describe(error)}")
@@ -313,15 +390,33 @@ def collect(
     pause: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
     workers: int = WORKERS,
+    skip_if_newer_hours: float | None = None,
+    discover_established: bool = False,
 ) -> RunReport:
+    started = time.monotonic()
     now = now or datetime.now(timezone.utc)
     stamp = store.iso(now)
+    report = RunReport(started_at=stamp)
+    previous_runs = (
+        list(store.read_jsonl(data_dir / store.RUNS))
+        if skip_if_newer_hours is not None or discover_established
+        else []
+    )
+    if skip_if_newer_hours is not None and previous_runs and previous_runs[-1].get("ok"):
+        snapshots = store.list_snapshots(data_dir)
+        if snapshots:
+            newest = snapshots[-1]
+            age_hours = (now - store.snapshot_time(newest)).total_seconds() / 3600
+            same_snapshot = newest.relative_to(data_dir).as_posix() == previous_runs[-1].get("snapshot_file")
+            if same_snapshot and 0 <= age_hours < skip_if_newer_hours:
+                report.skipped = True
+                log(f"collect: skipped, newest successful snapshot is {age_hours:.1f} h old")
+                return report
     if gql is None:
         token = github.read_token()
         gql = lambda query, variables: github.graphql(query, variables, token=token)  # noqa: E731
     fetch_trending = fetch_trending or github.fetch_trending_html
 
-    report = RunReport(started_at=stamp)
     registry = store.load_registry(data_dir)
     gone_before = store.load_gone(data_dir)
     seen: dict[str, dict[str, Any]] = {}
@@ -339,11 +434,25 @@ def collect(
                 source.setdefault(repo["id"], "search-new")
         report.discovered = len(seen)
         log(f"discover: {report.discovered} repos from {len(days)} day slices")
+        last_day = store.iso(now - timedelta(days=1))
+        recently_swept = any(
+            run.get("established_ok") is True and last_day < (run.get("started_at") or "") <= stamp
+            for run in previous_runs
+        )
+        if discover_established and not recently_swept:
+            established = _search_established(pool, gql, now, pause, report)
+            for rid, repo in established.items():
+                seen.setdefault(rid, repo)
+                source.setdefault(rid, "search-established")
+            log(f"established: {report.established_rows} repos from recent pushes")
 
         # 2. Benchmark
         trending: list[dict[str, Any]] = []
+        report.trending_started_at = store.iso(datetime.now(timezone.utc))
         try:
-            trending = parse_trending(fetch_trending())
+            page = fetch_trending()
+            report.trending_finished_at = store.iso(datetime.now(timezone.utc))
+            trending = parse_trending(page)
             if not trending:
                 report.errors.append("trending: page parsed to zero repos (layout changed?)")
         except github.GitHubError as error:
@@ -353,6 +462,7 @@ def collect(
             missing = [row["name"] for row in trending if row["name"].lower() not in known_names]
             fetched = lookup_by_name(gql, missing)
             _merge(report, fetched)
+            report.trending_ok = not fetched.errors
             for repo in fetched.repos:
                 seen.setdefault(repo["id"], repo)
                 source.setdefault(repo["id"], "trending")
@@ -397,6 +507,7 @@ def collect(
     store.append_jsonl(data_dir / store.GONE, ({"id": rid, "ts": stamp} for rid in gone_now))
 
     report.finished_at = store.iso(datetime.now(timezone.utc))
+    report.duration_seconds = round(time.monotonic() - started, 2)
     store.append_jsonl(data_dir / store.RUNS, [report.__dict__ | {"ok": report.ok}])
     log(
         f"store: {report.snapshot_rows} rows in {report.snapshot_file or '(none)'}, "

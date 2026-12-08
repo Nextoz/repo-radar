@@ -1,5 +1,24 @@
 # Repo Radar - Build Specification
 
+## Demo release update (8 Dec 2026)
+
+Freeze the demonstrated build by 13 Dec and keep collecting through the demo on
+18 Dec. Use Python to render the existing site data contract as static HTML.
+The first release includes collection, live detection, the scoreboard, a
+keyword-based interests lane, one parser-verified Python X-ray and instructions
+for running a copy. Model use, ratings and remote X-ray fetching are follow-up
+work. The owner selected Python and approved tested GitHub writes, GitHub Pages,
+the template setting and the local backup trigger. The owner plans to add the
+model key for follow-up work.
+
+For live alerts, `issued_at` is when the detector wrote the alert. Record the
+actual Trending fetch interval, and use only observations with known intervals
+and resolved GitHub IDs for lead-time measurements. Historical replays have a
+null `issued_at` and are excluded from all live evidence. Record the first flag
+per repo and detector version. Limit the dashboard ranking to 300 candidates,
+with held breakouts first. The early-alert median requires at least five early
+alerts, and a 14-day outcome requires 14 days of observation.
+
 For the **lead agent** that builds Repo Radar with subagents. It says what to
 build, in what order, what each piece must hand to the next, and how to prove
 it works. [PLAN.md](PLAN.md) explains why the product exists; this file is how
@@ -22,12 +41,18 @@ dependency graph, labelled with the functions and classes that connect the
 files, explained by Claude and checked by code. Everything is published as a
 static Hugo site on GitHub Pages. A scoreboard tests the claim honestly: which
 live alerts came before GitHub Trending, which came late, and which repos were
-missed.
+missed. **It is a product, not one person's script:** anyone can make their own
+radar from this repository as a GitHub template, with their own interests,
+ratings and API key, and a "How it was built" page shows how it was made with
+AI agents.
 
-**Two qualities decide whether it succeeds:**
+**Three qualities decide whether it succeeds:**
 
 1. The Radar shows good repositories *early*. Size is not the signal; change is.
 2. The X-ray is *true*. Every box, edge and name on screen exists in the code.
+3. Someone else can run their own. A person who is not the owner gets a
+   working radar for their interests from the template in under an hour,
+   following only the README.
 
 ### 1.1 Where AI is used, and how each part is proven
 
@@ -41,6 +66,7 @@ that misses its target is shown with its real number, not hidden.
 | Taste loop (WP5b) | Learning from rated examples in the prompt; the owner approves each profile change | No test rating can reach a prompt; rating text checked for personal data before it is stored | Change in agreement from round 0 to round 1 on the same 30 frozen test cards, with a paired 90% interval; baselines: stars, acceleration, keyword overlap with the profile | No target: shown with its interval, whichever way it goes |
 | X-ray agent (WP8) | Agent loop with read-only tools; structured output; the tool trace is shown | The validator removes every file, edge, symbol or line range the parser did not find. It does **not** check prose, which is labelled as AI interpretation (6.6) | Hand-check of parser edges and a sample of missed imports (WP7); rejected-claim count; the owner checks one map claim by claim | 95% of hand-checked edges right, none invented; one map the owner judged correct |
 | Injection defence (WP10) | Marked data blocks; output escaping; pattern scan; read-only tools; the validator | All of it, except the optional model classifier | Four attacks, five runs each, with and without the defences; attempts, effects and blocked actions reported apart | The code boundaries hold in every run: no out-of-tree read, no invented edge kept, no live link or markup in the output |
+| Your own radar (WP13) | No AI needed; an optional AI draft of the starter profile (Should) | Everything: first run in a copy, `init`, `doctor` | A trial repository made from the template, following only the README, timed | Live with its own Breaking out lane within a day; setup steps under an hour |
 
 ## 2. Current state (25 Nov 2026)
 
@@ -215,6 +241,8 @@ radar/
     trust.py           trust panel and injection scan
   sitedata.py          builds site/data from the data branch
   digest.py            daily digest text
+  onboard.py           `radar init`: a new owner's starter profile, empty taste files
+  doctor.py            `radar doctor`: says in plain words what a new radar is missing
 site/                  Hugo project
 profile/               interests.md, scouts.txt, ratings.jsonl
 tests/                 one test module per radar module, fixtures/
@@ -313,7 +341,7 @@ then starts the builders.
 | M1a | WP0 and the flag-writing core of WP1, shipped together. WP7 (parser) starts now; it touches nothing else | The lead wires `cli.py` and the `analyse` job, and verifies the first live flag |
 | M1 | The rest of WP1; WP2 | WP3 (site): a skeleton from 27 Nov on the first real WP1 output |
 | M2 | WP5 (judge, with round 0) and WP8 (agent, validator; after WP7, and after WP5's `ai/client.py` and budget guard) | WP5b round 1 after WP5; R1 |
-| M3 | WP9, WP10, WP11 | Should items (8), if every Must item is done |
+| M3 | WP9, WP10, WP11, and WP13 (template), which owns separate files | Should items (8), if every Must item is done |
 | M4 | R2, WP12; fixes only | |
 
 Could items, WP4 among them, start only when a milestone's Must and Should
@@ -378,8 +406,12 @@ Ask at the start, in one message, and record the answer in
 6. Commits from the owner's PC to `main` for ratings and approved profile
    versions (6.10), made by the owner's own `rate` and `taste` runs.
 
+7. Marking the repository as a GitHub template, and creating one trial
+   repository from it under the owner's account (WP13).
+
 Anything outward-facing beyond these (a custom domain, posting about the
-project, publishing a poisoned test repository) is asked separately.
+project, publishing a poisoned test repository, inviting another person to
+try the template) is asked separately.
 
 ---
 
@@ -728,6 +760,7 @@ keeps the ranking logic in Python, where it is tested, and the templates dumb.
 profile/interests.md     plain text: interests and current work. No personal data
 profile/scouts.txt       one GitHub login per line, "#" for comments
 profile/ratings.jsonl    the owner's ratings (6.10). Public like the rest of the repo
+profile/owner.txt        the GitHub login whose profile this is (WP13)
 ```
 
 `interests.md` carries a `version: N` line. Raising it re-judges the current
@@ -1068,6 +1101,10 @@ design against it.
   reachable, text contrast that passes WCAG AA.
 - All repository text escaped. Links to repositories built from the validated
   `owner/repo` only.
+- No owner name, repository name or URL in templates or config: the site's
+  base URL and title come from the repository the workflow runs in (the
+  Pages configuration step), so a copy made from the template works
+  unchanged (WP13).
 - Empty states designed, not accidental: no breakouts yet, no history yet.
 
 **Mockups:** five screens exist as a design canvas (the owner has the link;
@@ -1161,6 +1198,9 @@ stable prompt part works and what it saves.
   local call is logged. A call that would not
   fit is not made. A stop is a normal, logged outcome, not an error.
 - Cache by `input_sha256`. A second run on unchanged data makes zero calls.
+- **No key, no failure.** When no model key is set (a radar just made from
+  the template), the judge step writes one warning to its run record and
+  exits 0; the site shows Breaking out without AI text and says why.
 - **Round 0:** `python -m radar rate --round 0` offers `TASTE_ROUND0` random
   candidates on blind cards (6.10), judged by the cheapest model tried, since
   the model is not chosen yet; the cards do not show the judgement anyway. It
@@ -1503,10 +1543,90 @@ never share a file.
 - **How it works:** the pipeline diagram, what is code and what is AI and why,
   the models and the measured cost per day, the judge evaluation, the
   validator, the threat model, the known limits.
+- **How it was built:** a page about building the product with AI agents,
+  generated at build time from `docs/ITERATIONS.md` and `docs/DECISIONS.md`
+  with a short written introduction: the spec written first; real data that
+  overturned the plan (the dead star archive, the 30-day window, the 0 of 50);
+  the independent reviews and what each caught; the rules that came from them
+  (facts from code, meaning from AI; captured fixtures; every test must be
+  able to fail); and the numbers (tests, reviews, findings fixed). It is
+  rebuilt with every deploy, so it stays current.
 
 **Done when:** every number on the scoreboard can be traced to lines in
 `flags.jsonl` and `trending/`; a test renders it with zero, one and many
 early alerts; the misses table is not empty by design.
+
+### WP13 - Run your own radar: the template  (M3)
+
+**Goal:** anyone can make their own Repo Radar for their own interests, with
+no help from the owner.
+
+**Owns:** `radar/onboard.py`, `radar/doctor.py`, their tests, the `init` and
+`doctor` subcommands (registered by the lead), the first-run step in
+`collect.yml` (with the lead), the "Run your own radar" section of
+`README.md`, `profile/README.md`.
+
+**Spike first:** create a repository from this one with GitHub's "Use this
+template" (after the owner's approval, 5.7) and record exactly what a copy
+gets: which branches, whether scheduled workflows start on their own,
+whether Pages and secrets are empty, what fails on the first run. Today's
+answer for one of them is known: `collect.yml` checks out the `data` branch,
+which a copy does not have, so its first run fails.
+
+**Must:**
+
+- **First run in a copy works.** When the `data` branch does not exist, the
+  collector creates it as an empty orphan branch with a short README, and
+  goes on. Every stage that has nothing to work with yet (no history, no
+  key, no profile, no ratings) exits 0 with one clear line in its run record;
+  the site shows the matching empty state.
+- **`python -m radar init`** on a new owner's PC: replaces the template's
+  `profile/` and `taste/` files with a starter `interests.md` built from
+  three questions (what you work on, which languages, what you never want
+  to see), empty ratings and no test cards, after a yes or no, and writes
+  the new owner's GitHub login to `profile/owner.txt`. It refuses without
+  `--force` when `profile/owner.txt` already names the owner of the
+  repository it runs in, so the original owner never wipes their own profile
+  and ratings by mistake.
+- **`python -m radar doctor`**: checks, and says in plain words what to do
+  for each missing item: the model key in the environment and, when `gh` is
+  installed, as a repository secret (names only, never values); Pages switched on
+  with "GitHub Actions" as the source; the `data` branch; a profile that is
+  not the template's; round 0 rated; budget numbers set. Exit 0 only when
+  everything a radar needs is there.
+- **Nothing owner-specific in code.** No owner name, repository name, URL or
+  personal interest outside `profile/`, `docs/` and the README. A test
+  searches the code and the site templates for the owner's login and fails if
+  it finds it.
+- **The README's "Run your own radar"** section: five steps (use the
+  template, add the key, switch on Pages, `radar init`, rate round 0), what it
+  costs (GitHub is free for public repositories; the model costs at most the
+  budget the new owner sets), and how long it takes before the first alert
+  (about a day, because growth needs history).
+- Template defaults are cautious: `AI_DAILY_BUDGET_USD` 1.00 and
+  `AI_LOCAL_BUDGET_USD` 1.00 until the new owner changes them.
+
+**Should:**
+
+- `radar init --draft-with-ai`: the new owner describes their interests in a
+  few sentences, Claude drafts `interests.md`, and the owner edits it before
+  it is saved. The draft passes the same personal-data check as a rating's
+  `why` (6.10).
+- `radar seed --from <owner/repo>`: copies the snapshot history of a public
+  radar's `data` branch, so a new radar can rank from its first day instead
+  of after a week. Lead-time evidence still counts only from the new radar's
+  own live alerts.
+
+**Done when:**
+
+- A trial repository made from the template, by following only the README,
+  is live on its own Pages address with its own Breaking out lane within a
+  day, and the owner has timed the setup steps. Every snag found on the way
+  is fixed in the code or the README, and listed in the report.
+- `radar doctor` on that trial repository goes from listing what is missing
+  to exit 0 as each step is done.
+- The owner-login search test passes, and `radar init` refuses on the
+  original repository without `--force`.
 
 ### Review R2 and WP12 - Freeze  (M4)
 
@@ -1549,16 +1669,16 @@ added after the freeze on 11 Dec.
 | 26 Nov | M1a First live slice | WP0 and the flag-writing core of WP1, together; WP7 starts | Established repos are watched, the hourly schedule is live, and the first live alert is checked against its snapshot |
 | 30 Nov | M1 Radar live | The rest of WP1; WP2 and WP3 (Must parts) | Public URL shows real breakouts and the zero-hit scoreboard |
 | 4 Dec | M2 AI | WP5 (with round 0), WP5b round 1, WP7, WP8, R1 | For you lane with real judgements; model choice written down; one cached X-ray that passed the validator |
-| 8 Dec | M3 Proof | WP9, WP10, WP11 (Must parts); the owner's check of the demo X-ray | X-ray pages; the attack experiment; scoreboard with real live alerts |
-| 9-11 Dec | M4 Freeze | R2, WP12; fixes only | Offline demo rehearsed (8.2) |
+| 8 Dec | M3 Proof | WP9, WP10, WP11 (Must parts); WP13; the owner's check of the demo X-ray | X-ray pages; the attack experiment; scoreboard with real live alerts; "How it was built"; a trial radar made from the template |
+| 9-11 Dec | M4 Freeze | R2, WP12; fixes only. WP13's trial may run into 9 Dec | Offline demo rehearsed (8.2) |
 
 **The cut line.** What is not *Must* is built only when every Must item of the
 current milestone is done.
 
 | Tier | What |
 |---|---|
-| **Must** | WP0 (established discovery, refresh of every watched repo, hourly schedule). WP1. WP2: details with the README excerpt, the exclusion rules from 2.1. WP3: Breaking out and For you lanes, repo page, scoreboard page, "Excluded by growth heuristics", health footer, phone width, light and dark. WP5 with round 0. WP5b round 1. WP7. WP8 with one owner-checked X-ray. WP9: architecture map, file panel, the two kinds of text, the tool trace, the rejected-claims line. WP10: the fixture, the five-run experiment, the pattern scan, the threat model. WP11. R1, R2, WP12 |
-| **Should** | WP0: the split of truncated day slices; the backup trigger if the owner does not want it. WP2: quality score and junk rules. WP5b: rounds 2 and 3. WP6: digest and health page. WP8: two more owner-checked X-rays; the daily automatic X-ray. WP9: the interactive file graph and external dependencies. WP10: the model classifier and the install-hook facts |
+| **Must** | WP0 (established discovery, refresh of every watched repo, hourly schedule). WP1. WP2: details with the README excerpt, the exclusion rules from 2.1. WP3: Breaking out and For you lanes, repo page, scoreboard page, "Excluded by growth heuristics", health footer, phone width, light and dark. WP5 with round 0. WP5b round 1. WP7. WP8 with one owner-checked X-ray. WP9: architecture map, file panel, the two kinds of text, the tool trace, the rejected-claims line. WP10: the fixture, the five-run experiment, the pattern scan, the threat model. WP11 with "How it was built". WP13: first run in a copy, `init`, `doctor`, the README section, the trial repository. R1, R2, WP12 |
+| **Should** | WP0: the split of truncated day slices; the backup trigger if the owner does not want it. WP2: quality score and junk rules. WP5b: rounds 2 and 3. WP6: digest and health page. WP8: two more owner-checked X-rays; the daily automatic X-ray. WP9: the interactive file graph and external dependencies. WP10: the model classifier and the install-hook facts. WP13: `init --draft-with-ai`, `seed` |
 | **Could** | WP4 (Hacker News and scouts, and the lanes they feed). Filters and "New since your last visit" on the Radar |
 
 If a milestone slips, cut from Could, then Should, then from "After the
@@ -1582,12 +1702,14 @@ A package that needs one of these stops and asks; it does not work around it.
 | Round 1: 20 ratings, about 10 minutes | 4 Dec | WP5b |
 | Checking the demo repository's X-ray claim by claim | 5 Dec | WP8 |
 | Screenshot reviews of each first screen | as they come | WP3, WP9, WP11 |
+| Mark the repository as a template; approve one trial repository | 5 Dec | WP13 |
+| Follow the README on the trial repository and time it | 8 Dec | WP13 |
 | Rounds 2 and 3; two more X-rays | Only if time allows | Should |
 | `profile/scouts.txt` | Only if WP4 is built | WP4 |
 
 ### 8.2 Demo path
 
-The product is shown live in about four minutes, in this order. Each step
+The product is shown live in about five minutes, in this order. Each step
 also works from the local cache with the network off (WP12).
 
 1. **The Radar:** a breakout card, its growth line, "first flagged N hours
@@ -1602,6 +1724,8 @@ also works from the local cache with the network off (WP12).
    rejected-claims line.
 5. **The attack:** the recorded pair, defences off then on, and which code
    boundary blocked what.
+6. **Make your own:** the template button, the five README steps, and the
+   trial radar's own page. Then "How it was built", if there is time.
 
 ## 9. Risks the lead watches
 

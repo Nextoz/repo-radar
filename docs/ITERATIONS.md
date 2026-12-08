@@ -135,3 +135,28 @@ most points.
   exclusion section, a scoreboard built for zero hits with alerts classed
   early, ambiguous or late, and an X-ray page that separates parser-verified
   facts from AI interpretation and shows the agent's tool trace.
+
+## Described in public (29 Nov 2026)
+
+No product code. The project got a public description on the owner's
+LinkedIn profile, written from the data branch rather than from the plan:
+46 collector runs since 13 Nov, 40,740 repos in the registry, about 32,000
+rows per snapshot. Detection, the judge, the X-ray and the scoreboard are
+listed as next steps, not as features, so the description claims nothing
+that is not built yet.
+## Collector, live detector and first demo slice (8 Dec 2026)
+
+The owner asked for the spec to be reviewed before building. GPT-6.2-Astra,
+Claude Opus 5.5 and Claude Sonnet 5.5 completed reviews and recommended a
+smaller release around live detection, a Python site and one accurate X-ray.
+Gemini did not return a usable review before the cutoff. The Fable, DeepSeek
+and Groq attempts also did not return reviews. The owner selected Python and
+approved publishing and the backup trigger.
+
+The historical data had 63 runs and 51,209 registry entries. The latest capture
+contained 39,627 rows and took 342 seconds in the previous collector. The new
+detector processed the full archive in 32 seconds and found 687 historical
+signals. The first live-mode test on the copied archive produced zero alerts.
+The dashboard rendered from captured data using the standard library. The
+Python X-ray was checked against a pinned Repo Radar source export. The daily
+established sweep still needs a measured production run.

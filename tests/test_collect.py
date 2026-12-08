@@ -7,8 +7,10 @@ import json
 import tempfile
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from radar import cli, collect, github, store
 
@@ -74,7 +76,7 @@ class FakeGitHub:
         raise AssertionError("unexpected query")
 
 
-def run(data_dir: Path, now: datetime, fake: FakeGitHub) -> collect.RunReport:
+def run(data_dir: Path, now: datetime, fake: FakeGitHub, **options) -> collect.RunReport:
     return collect.collect(
         data_dir,
         now=now,
@@ -82,7 +84,31 @@ def run(data_dir: Path, now: datetime, fake: FakeGitHub) -> collect.RunReport:
         fetch_trending=lambda: TRENDING_HTML,
         pause=lambda _seconds: None,
         log=lambda _line: None,
+        **options,
     )
+
+
+def search_result(nodes, *, count=None):
+    """Adapt the captured final-page response to exercise specific result ranges."""
+    data = copy.deepcopy(EMPTY["data"])
+    data["search"]["nodes"] = copy.deepcopy(nodes)
+    data["search"]["repositoryCount"] = len(nodes) if count is None else count
+    return data, []
+
+
+class EstablishedGitHub(FakeGitHub):
+    def __init__(self, *, fail_established=False):
+        super().__init__()
+        self.fail_established = fail_established
+        self.established_queries = []
+
+    def __call__(self, query, variables):
+        if variables.get("q", "").startswith("stars:"):
+            self.established_queries.append(variables["q"])
+            if self.fail_established:
+                raise github.GitHubError("HTTP 502")
+            return search_result([BY_NAME["data"]["r0"]])
+        return super().__call__(query, variables)
 
 
 class ParsingTests(unittest.TestCase):
@@ -206,12 +232,57 @@ class CollectRunTests(unittest.TestCase):
         trending = list(store.read_jsonl(store.trending_path(self.data, self.now)))
         self.assertEqual(len(trending), TRENDING_HTML.count('<article class="Box-row">'))
         self.assertEqual(trending[0]["ts"], store.iso(self.now))
+        self.assertTrue(report.trending_ok)
+        self.assertLessEqual(report.trending_started_at, report.trending_finished_at)
 
         runs = list(store.read_jsonl(self.data / store.RUNS))
         self.assertEqual(len(runs), 1)
         self.assertTrue(runs[0]["ok"])
         self.assertEqual(runs[0]["api_calls"], report.api_calls)
         self.assertEqual(report.api_calls, collect.DISCOVERY_DAYS + 2)  # 30 days, 1 extra page, 1 lookup
+
+    def test_a_fresh_success_skips_without_authentication_or_writes(self):
+        run(self.data, self.now, FakeGitHub())
+        before = {path: path.read_bytes() for path in self.data.rglob("*") if path.is_file()}
+        with patch.object(github, "read_token", side_effect=AssertionError("skip must not authenticate")):
+            report = collect.collect(self.data, now=self.now + timedelta(hours=2), skip_if_newer_hours=2.5)
+        self.assertTrue(report.ok)
+        self.assertTrue(report.skipped)
+        after = {path: path.read_bytes() for path in self.data.rglob("*") if path.is_file()}
+        self.assertEqual(before, after)
+
+    def test_established_discovery_runs_once_per_day_and_records_the_source(self):
+        first = EstablishedGitHub()
+        report = run(self.data, self.now, first, discover_established=True)
+        self.assertTrue(report.established_ok, report.errors)
+        self.assertEqual(report.established_rows, 1)
+        self.assertEqual(first.established_queries, ["stars:>=500 pushed:>=2026-11-06 fork:true sort:stars-desc"])
+        rid = BY_NAME["data"]["r0"]["id"]
+        self.assertEqual(store.load_registry(self.data)[rid]["source"], "search-established")
+
+        later = EstablishedGitHub()
+        report = run(self.data, self.now + timedelta(hours=3), later, discover_established=True)
+        self.assertIsNone(report.established_ok)
+        self.assertEqual(later.established_queries, [])
+        report = run(self.data, self.now + timedelta(days=1), later, discover_established=True)
+        self.assertTrue(report.established_ok)
+        self.assertEqual(len(later.established_queries), 1)
+
+    def test_a_failed_established_sweep_retries_even_with_a_fresh_partial_snapshot(self):
+        first = run(self.data, self.now, EstablishedGitHub(fail_established=True), discover_established=True)
+        self.assertFalse(first.established_ok)
+        self.assertFalse(first.ok)
+        self.assertGreater(first.snapshot_rows, 0)
+        retry = run(
+            self.data,
+            self.now + timedelta(minutes=15),
+            EstablishedGitHub(),
+            discover_established=True,
+            skip_if_newer_hours=2.5,
+        )
+        self.assertFalse(retry.skipped)
+        self.assertTrue(retry.established_ok, retry.errors)
+        self.assertTrue(retry.ok)
 
     def test_every_day_in_the_window_is_searched(self):
         fake = FakeGitHub()
@@ -300,6 +371,7 @@ class CollectRunTests(unittest.TestCase):
             log=lambda _l: None,
         )
         self.assertFalse(report.ok)
+        self.assertFalse(report.trending_ok)
         self.assertEqual(report.snapshot_rows, len(SEARCH_NODES))
 
     def test_status_is_healthy_after_a_fresh_run_and_stale_without_data(self):
@@ -309,6 +381,50 @@ class CollectRunTests(unittest.TestCase):
         self.assertEqual(
             cli.main(["status", "--data", str(self.data), "--max-age-hours", "-1"]), 1
         )
+
+
+class EstablishedRangeTests(unittest.TestCase):
+    def test_overfull_open_and_closed_ranges_split_without_overlap(self):
+        queries = []
+        total = SEARCH["data"]["search"]["repositoryCount"]
+
+        def fetch(_query, variables):
+            stars = variables["q"].split()[0]
+            queries.append(stars)
+            if stars in {"stars:>=500", "stars:500..999"}:
+                return search_result([], count=total)
+            return search_result([])
+
+        report = collect.RunReport(started_at="2026-11-16T00:00:00Z")
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(collect, "SEARCH_RESULT_CAP", 1):
+            collect._search_established(pool, fetch, datetime(2026, 11, 16, tzinfo=timezone.utc), lambda _: None, report)
+        self.assertEqual(queries, ["stars:>=500", "stars:500..999", "stars:>=1000", "stars:500..749", "stars:750..999"])
+        self.assertTrue(report.established_ok, report.errors)
+
+    def test_a_capped_single_star_count_is_reported_as_incomplete(self):
+        total = SEARCH["data"]["search"]["repositoryCount"]
+        target = SEARCH_NODES[3]
+
+        def fetch(_query, variables):
+            stars = variables["q"].split()[0].removeprefix("stars:")
+            if stars.startswith(">="):
+                includes_target = int(stars[2:]) <= target["stargazerCount"]
+            elif ".." in stars:
+                low, high = map(int, stars.split(".."))
+                includes_target = low <= target["stargazerCount"] <= high
+            else:
+                includes_target = int(stars) == target["stargazerCount"]
+            return search_result([target], count=total) if includes_target else search_result([])
+
+        report = collect.RunReport(started_at="2026-11-16T00:00:00Z")
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(collect, "SEARCH_RESULT_CAP", 1):
+            result = collect._search_established(
+                pool, fetch, datetime(2026, 11, 16, tzinfo=timezone.utc), lambda _: None, report
+            )
+        self.assertFalse(report.established_ok)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.truncated_established, [str(target["stargazerCount"])])
+        self.assertEqual(set(result), {target["id"]})
 
 
 class StoreTests(unittest.TestCase):

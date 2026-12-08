@@ -8,6 +8,7 @@ The working plan. Each finished version is logged in [ITERATIONS.md](ITERATIONS.
 
 1. **Radar:** shows interesting repos when they *start* to become popular, days before they reach GitHub Trending. One general lane and one personal lane.
 2. **X-ray:** explains how a repo works: its external dependencies, how its files connect, which functions and classes pass between them, and what each part is for.
+3. **Your own radar:** anyone can make one from this repository as a GitHub template, with their own interests, ratings and API key, and tune it to what they care about.
 
 **The problem it solves:** "I find them on the Trending page, and that is too late."
 
