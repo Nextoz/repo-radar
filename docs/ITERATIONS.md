@@ -166,3 +166,40 @@ collector errors. The detector started at 17:38:42 UTC and wrote its initial
 checkpoint with zero live alerts. GitHub accepted the site upload but the
 deployment job could not see the artifact immediately. The workflow now builds
 and deploys in separate jobs and checks artifact visibility before deployment.
+
+## Detector 2 and the second review round (8 Dec 2026, evening)
+
+Gemini's first review arrived after the release above, through a direct API
+call instead of the command-line tool, which had hit its free quota. It
+flagged two risks: the lifetime-average baseline was weak for older repos, and
+the GraphQL queries were expensive. The data confirmed the first one. Over the
+last 30 snapshots, 314 repo-snapshots qualified only through the lifetime
+average, while their 7-day pace showed normal growth. When the fix was made,
+61 repos were five hours into the six-hour hold, among them bitcoin/bitcoin
+(created 2010) and avelino/awesome-go (2014). The next run would have raised
+them as alerts.
+
+Detector 2 uses a repo's own 7-day history, or 72 hours when 7 days are not
+yet stored. The lifetime average is used only for repos younger than 30 days.
+On a copy of the live data the new detector restarted its record. 50 repos
+still qualified, all 2-50 days old with their own 7-day or 72-hour baseline
+(or the lifetime average for repos under 30 days); the older repos dropped
+out. A new detector version restarts the live record, and the
+scoreboard counts only alerts and misses from that start. The archived replay
+was computed by detector 1 and stays labelled as history. The detection
+fixture was recaptured from the data branch with two older and three young
+repos, and each new test was checked to fail without its fix.
+
+A second review round (GPT-6.2-Astra, Gemini 3.6 Flash, Claude Sonnet 5.5,
+Claude Opus 5.5) covered the remaining AI work. All four agreed that the judge
+should run in its own job that alone holds the API key, should record its
+spending before each call, and should never block the site build.
+Repository text goes to the model inside a random delimiter and is
+pattern-scanned in code. The For you lane says that its fit is an AI estimate
+not yet checked against the owner's ratings. Three of four recommended the
+cheapest model for the judge and the project itself, pinned at one commit, as
+the X-ray demo target. Both choices are left to the owner.
+
+A backup trigger on the owner's PC now starts the collector every three hours
+and after the network reconnects, because GitHub's hourly schedule was running
+far less often.
