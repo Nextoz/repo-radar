@@ -1,0 +1,235 @@
+{
+  "source": "Nextoz/repo-radar data branch, 2026-11-13 to 2026-11-16, two repositories selected by ID",
+  "registry": [
+    {
+      "id": "R_kgDONHoN8A",
+      "name": "tailscale/tailcat",
+      "created_at": "2024-10-29T17:21:12Z",
+      "first_seen": "2026-11-13T18:17:40Z",
+      "source": "trending",
+      "stars_at_first_seen": 9334,
+      "language": "Go",
+      "license": "BSD-3-Clause",
+      "fork": false,
+      "description": "like netcat, but over Tailscale's data plane, without Tailscale's control plane"
+    },
+    {
+      "id": "R_kgDOPRMXrw",
+      "name": "we-promise/sure",
+      "created_at": "2025-07-23T04:13:55Z",
+      "first_seen": "2026-11-13T18:17:40Z",
+      "source": "trending",
+      "stars_at_first_seen": 14565,
+      "language": "Ruby",
+      "license": "AGPL-3.0",
+      "fork": false,
+      "description": "The personal finance app for everyone (by everyone)"
+    }
+  ],
+  "snapshots": [
+    {
+      "path": "snapshots/2026/11/13/181740Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9334,
+          "forks": 428,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 14565,
+          "forks": 1100,
+          "pushed_at": "2026-11-13T13:24:53Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/13/182119Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9337,
+          "forks": 428,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 14567,
+          "forks": 1100,
+          "pushed_at": "2026-11-13T13:24:53Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/13/182440Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9339,
+          "forks": 428,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 14571,
+          "forks": 1100,
+          "pushed_at": "2026-11-13T13:24:53Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/14/012809Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9468,
+          "forks": 432,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 14767,
+          "forks": 1121,
+          "pushed_at": "2026-11-13T22:00:45Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/14/102817Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9641,
+          "forks": 442,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 14967,
+          "forks": 1139,
+          "pushed_at": "2026-11-14T08:14:20Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/14/180357Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9786,
+          "forks": 452,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15158,
+          "forks": 1155,
+          "pushed_at": "2026-11-14T08:14:20Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/14/222528Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9816,
+          "forks": 453,
+          "pushed_at": "2026-11-05T15:10:23Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15259,
+          "forks": 1264,
+          "pushed_at": "2026-11-14T21:30:19Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/15/063448Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9866,
+          "forks": 458,
+          "pushed_at": "2026-11-15T05:25:13Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15421,
+          "forks": 1314,
+          "pushed_at": "2026-11-15T04:58:28Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/15/162301Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9907,
+          "forks": 460,
+          "pushed_at": "2026-11-15T05:25:13Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15594,
+          "forks": 1365,
+          "pushed_at": "2026-11-15T12:31:47Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/15/224937Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9936,
+          "forks": 459,
+          "pushed_at": "2026-11-15T05:25:13Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15684,
+          "forks": 1371,
+          "pushed_at": "2026-11-15T22:08:56Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/16/063201Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9960,
+          "forks": 460,
+          "pushed_at": "2026-11-15T05:25:13Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15791,
+          "forks": 1383,
+          "pushed_at": "2026-11-16T05:11:28Z"
+        }
+      ]
+    },
+    {
+      "path": "snapshots/2026/11/16/193726Z.jsonl.gz",
+      "rows": [
+        {
+          "id": "R_kgDONHoN8A",
+          "stars": 9999,
+          "forks": 463,
+          "pushed_at": "2026-11-15T05:25:13Z"
+        },
+        {
+          "id": "R_kgDOPRMXrw",
+          "stars": 15952,
+          "forks": 1391,
+          "pushed_at": "2026-11-16T19:24:07Z"
+        }
+      ]
+    }
+  ]
+}

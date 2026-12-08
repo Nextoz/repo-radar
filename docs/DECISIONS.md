@@ -25,3 +25,6 @@
 | 2026-11-25 | Round 0: 50 blind ratings, 20 to choose the model and 30 as a frozen test set; one learning round is Must | Separates model choice from measurement and keeps the owner's load at about 25 minutes. Replaces the earlier rule that random picks in every round are the test set |
 | 2026-11-25 | For the freeze the Radar shows two lanes, Breaking out and For you | The third lane (Just discussed) needs Hacker News, which is Could |
 | 2026-11-25 | A high fork ratio alone is a caution, not an exclusion | Templates and teaching repos are forked a lot for legitimate reasons |
+| 2026-12-08 | Use Python for the static dashboard | Owner choice after three completed reviews agreed that Python removes a deployment dependency for the 13 Dec freeze |
+| 2026-12-08 | Compare live issuance against observed Trending fetch intervals | Collector run start predates the page fetch. Historical replays have no live issuance time |
+| 2026-12-08 | Show a keyword-based interests lane and one parser-verified X-ray for the first release | The dashboard can run offline and without a model key. Model judgements and X-ray explanations need a separate verification pass |
