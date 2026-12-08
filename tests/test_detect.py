@@ -3,7 +3,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -122,3 +122,18 @@ class DetectionTests(unittest.TestCase):
         detect.run(self.data, clock=lambda: datetime.fromisoformat(ISSUED))
         current = {row["id"] for row in self.flags() if row["detector_version"] == detect.DETECTOR_VERSION}
         self.assertEqual(current, BREAKOUT_IDS)
+
+    def test_the_age_limit_applies_at_the_observation_not_at_the_baseline(self):
+        # Breaks if the 30-day limit is checked against the older anchor snapshot:
+        # the repo is just under 30 days old there but over it at the signal.
+        repo_id = sorted(BREAKOUT_IDS)[0]
+        signal = datetime.fromisoformat(SIGNAL)
+        registry = [dict(row) for row in CAPTURE["registry"]]
+        for row in registry:
+            if row["id"] == repo_id:
+                row["created_at"] = store.iso(signal - timedelta(days=30, hours=-1) - timedelta(hours=2))
+        (self.data / store.REGISTRY).unlink()
+        store.append_jsonl(self.data / store.REGISTRY, registry)
+        self.add_snapshots(0, 12)
+        detect.run(self.data, replay=True)
+        self.assertNotIn(repo_id, {row["id"] for row in self.flags(replay=True)})

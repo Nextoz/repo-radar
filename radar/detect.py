@@ -123,10 +123,12 @@ def _rank(snapshots: Snapshots, index: int, registry: dict, created: dict) -> li
             source = "72h"
         if baseline_rate is None:
             lifetime = (snapshots.times[previous] - created[repo_id]) / HOUR
-            # A lifetime average says little about an older repo's current pace (2 Dec
+            age_now = (snapshots.times[index] - created[repo_id]) / HOUR
+            # A lifetime average says little about an older repo's current pace (8 Dec
             # data: most such "breakouts" grew at their usual 7-day rate), so it is
-            # used only while the repo is young. Older repos wait for 72 h of history.
-            if lifetime <= 0 or lifetime > config.LIFETIME_BASELINE_MAX_DAYS * 24:
+            # used only while the repo is young at this observation. Older repos wait
+            # for 72 h of their own history.
+            if lifetime <= 0 or age_now > config.LIFETIME_BASELINE_MAX_DAYS * 24:
                 continue
             baseline_rate = prior[0] * 24 / lifetime
             source = "lifetime"
