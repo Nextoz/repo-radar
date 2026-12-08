@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from radar import detect, store
 
@@ -95,3 +96,29 @@ class DetectionTests(unittest.TestCase):
         state = json.loads((self.data / "detect" / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(state["detector_version"], detect.DETECTOR_VERSION)
         self.assertEqual(state["live_started_at"], ISSUED)
+
+    def test_an_older_repo_uses_its_own_short_history_when_seven_days_are_missing(self):
+        # Breaks if the short-history fallback in detect._rank is removed: the old repos
+        # then have no baseline at all and drop out of the ranking.
+        self.add_snapshots(0, 12)
+        # The fixture spans three days, so its "72 h" window is narrowed to fit the capture.
+        with mock.patch.dict(detect.WINDOWS, {72: (20, 45)}):
+            detect.run(self.data, replay=True)
+        latest = json.loads((self.data / "detect" / "replay" / "latest.json").read_text(encoding="utf-8"))
+        sources = {row["id"]: row["baseline_source"] for row in latest["repos"]}
+        self.assertEqual({sources.get(repo_id) for repo_id in OLD_IDS}, {"72h"})
+
+    def test_flags_from_an_older_detector_do_not_block_new_alerts(self):
+        # Breaks if detect.run treats flags from an older detector version as already issued.
+        self.add_snapshots(0, 7)
+        store.append_jsonl(self.data / "detect" / "flags.jsonl", [
+            {"id": repo_id, "signal_at": SIGNAL, "issued_at": ISSUED, "detector_version": detect.DETECTOR_VERSION - 1}
+            for repo_id in BREAKOUT_IDS])
+        old_state = {"live_started_at": "2026-12-01T00:00:00Z", "last_snapshot": "x",
+                     "active": {}, "detector_version": detect.DETECTOR_VERSION - 1}
+        (self.data / "detect" / "state.json").write_text(json.dumps(old_state), encoding="utf-8")
+        detect.run(self.data)
+        self.add_snapshots(7, 12)
+        detect.run(self.data, clock=lambda: datetime.fromisoformat(ISSUED))
+        current = {row["id"] for row in self.flags() if row["detector_version"] == detect.DETECTOR_VERSION}
+        self.assertEqual(current, BREAKOUT_IDS)
