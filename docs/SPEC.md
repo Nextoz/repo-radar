@@ -19,6 +19,66 @@ per repo and detector version. Limit the dashboard ranking to 300 candidates,
 with held breakouts first. The early-alert median requires at least five early
 alerts, and a 14-day outcome requires 14 days of observation.
 
+## Remaining work after the demo release (8 Dec evening)
+
+Built and merged (PR #1, #2): the daily established sweep, the live detector
+and the separate historical replay, the Python dashboard, the Trending
+scoreboard, a keyword-based For you lane, a parser-verified X-ray of this
+repository, and the template's data bootstrap. A fourth review (Gemini 3.8
+Flash) arrived after the cut-off; its points not already covered are the
+weak lifetime baseline for young repos and the cost of rich GraphQL fields
+for enrichment. Still open, in this order:
+
+1. **Check the constants against the new schedule.** `STALE_WARN_HOURS` 7 and
+   `MAX_HOLD_GAP_HOURS` 12 were set for 3-hour runs. Real gaps were a median
+   of 8.9 hours, longest 26; GitHub then started no scheduled run for five
+   hours after run 64. A backup trigger on the owner's PC (every 3 hours and
+   on network reconnect) was installed on 8 Dec. After 24 hours, measure the
+   gaps and either keep the constants or raise them and the detector version
+   before any live alert exists.
+2. **AI judge (WP5, minimal).** `radar/ai/client.py` is the only module that
+   calls the model API (the official `anthropic` SDK, installed in the
+   workflow step only). `python -m radar judge --data data --profile profile`
+   judges the breakouts first, then the rest of `detect/latest.json` by
+   acceleration, at most `JUDGE_PER_RUN` per run. Input: name, GitHub
+   description, language, stars, gain, and a README excerpt fetched through
+   the REST `readme` endpoint (any file name casing), capped at 6,000
+   characters. Output `judge/<id-safe>.json` as in 6.5 with `taste_round`
+   null. Structured output by `output_config.format` (JSON schema), then
+   re-checked by code; failures are stored as errors and not shown. The
+   stable prompt part (instructions, profile, categories) is cached; the
+   repository text sits in one marked data block. Cost: every call reserves
+   its maximum cost first and settles the real cost after, against
+   `AI_DAILY_BUDGET_USD` counted from `judge/runs.jsonl`, with prices in
+   `config.py`. No key: one warning line, exit 0. Cache by `input_sha256`.
+   The model key reaches only the judge step. The For you lane ranks by
+   `fit` where judgements exist and says the ranking is AI and not yet
+   measured against the owner's ratings; otherwise it keeps the keyword
+   ranking, labelled as such. Cards label the AI summary as AI text.
+3. **X-ray explanation (WP8, minimal).** One demo repository at one pinned
+   commit, run on the owner's PC (`python -m radar xray-explain`), committed
+   to the data branch under `xray/` with `graph.json`, `xray.json` and
+   `meta.json` (6.6). Read-only tools over the extracted tree (`get_tree`,
+   `get_graph`, `read_file` with a line cap, `search_code` with a result
+   cap), at most `XRAY_AGENT_MAX_TOOL_CALLS`. The validator is separate code
+   and applies every rule in 6.6, including removing prose with a URL or an
+   unlisted shell command. The page shows parser-verified facts and AI
+   interpretation apart, the tool trace and the rejected-claims count.
+4. **Injection defence (WP10, minimal).** A local poisoned fixture tree, the
+   pattern scan, deterministic tests that the judge prompt keeps fixture text
+   inside the data block, that `read_file` refuses paths outside the tree,
+   and that the validator removes an invented edge, a live link and a
+   `curl | sh` line. One recorded attack pair, labelled n=1. The five-run arms
+   and the model classifier stay after the freeze.
+5. **How it was built.** A page rendered from `docs/ITERATIONS.md` and
+   `docs/DECISIONS.md` (copied into the site data by `build-data`), with a
+   short introduction.
+6. **Template trial (WP13).** One trial repository made from the template,
+   following only the README; the owner times the steps. Creating it needs
+   the owner's go-ahead.
+7. **One whole-system review and the offline zip** (R2, WP12) before the code
+   freeze on 13 Dec; the zip is rebuilt on 17 Dec.
+
 For the **lead agent** that builds Repo Radar with subagents. It says what to
 build, in what order, what each piece must hand to the next, and how to prove
 it works. [PLAN.md](PLAN.md) explains why the product exists; this file is how

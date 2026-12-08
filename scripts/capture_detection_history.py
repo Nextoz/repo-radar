@@ -6,7 +6,11 @@ from pathlib import Path
 
 from radar import store
 
-IDS = {"R_kgDONHoN8A", "R_kgDOPRMXrw"}
+# Two repos over a year old that trended (they must not flag on a lifetime baseline) and
+# three young repos that the spec names as real early catches (SPEC 2.1).
+OLD_IDS = {"R_kgDONHoN8A", "R_kgDOPRMXrw"}
+YOUNG_IDS = {"R_kgDOVY1LuQ", "R_kgDOVcFqUA", "R_kgDOVZiX2A"}
+IDS = OLD_IDS | YOUNG_IDS
 START = "2026-11-13T18:17:40Z"
 END = "2026-11-16T19:37:26Z"
 
@@ -26,7 +30,7 @@ def main() -> None:
     if len(snapshots) != 12 or not IDS <= registry.keys():
         parser.error("The checkout does not contain the expected captured history.")
     result = {
-        "source": "Nextoz/repo-radar data branch, 2026-11-13 to 2026-11-16, two repositories selected by ID",
+        "source": "Nextoz/repo-radar data branch, 2026-11-13 to 2026-11-16, five repositories selected by ID",
         "registry": [registry[repo_id] for repo_id in sorted(IDS)],
         "snapshots": snapshots,
     }

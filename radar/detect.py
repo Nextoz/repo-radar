@@ -13,7 +13,9 @@ from typing import Callable
 
 from . import config, store
 
-DETECTOR_VERSION = 1
+# 2 (8 Dec): the lifetime baseline is used only for young repos. On real data it
+# flagged 314 repo-snapshots of older repos whose 7-day pace showed normal growth.
+DETECTOR_VERSION = 2
 HOUR = timedelta(hours=1)
 WINDOWS = {
     3: (1.5, 6),
@@ -100,6 +102,11 @@ def _rank(snapshots: Snapshots, index: int, registry: dict, created: dict) -> li
     baseline = snapshots.anchor(index, 192)
     baseline_data = snapshots.read(baseline) if baseline is not None else {}
     baseline_hours = (snapshots.times[previous] - snapshots.times[baseline]) / HOUR if baseline is not None else 0
+    short = snapshots.anchor(index, 72)
+    if short is not None and short >= previous:
+        short = None
+    short_data = snapshots.read(short) if short is not None else {}
+    short_hours = (snapshots.times[previous] - snapshots.times[short]) / HOUR if short is not None else 0
     results = []
     for repo_id, (stars, forks) in snapshots.read(index).items():
         prior = previous_data.get(repo_id)
@@ -112,8 +119,14 @@ def _rank(snapshots: Snapshots, index: int, registry: dict, created: dict) -> li
         baseline_rate = _rate(prior[0], baseline_data.get(repo_id), baseline_hours)
         source = "7d"
         if baseline_rate is None:
+            baseline_rate = _rate(prior[0], short_data.get(repo_id), short_hours)
+            source = "72h"
+        if baseline_rate is None:
             lifetime = (snapshots.times[previous] - created[repo_id]) / HOUR
-            if lifetime <= 0:
+            # A lifetime average says little about an older repo's current pace (2 Dec
+            # data: most such "breakouts" grew at their usual 7-day rate), so it is
+            # used only while the repo is young. Older repos wait for 72 h of history.
+            if lifetime <= 0 or lifetime > config.LIFETIME_BASELINE_MAX_DAYS * 24:
                 continue
             baseline_rate = prior[0] * 24 / lifetime
             source = "lifetime"
@@ -260,7 +273,9 @@ def run(data_dir: Path, *, replay: bool = False,
         )
         if not reported:
             store.append_jsonl(runs_file, [summary])
-        _write_json(state_file, {"live_started_at": state.get("live_started_at", stamp),
+        # A new detector version starts a new live record: alerts are never mixed across versions.
+        live_started = stamp if initial else state.get("live_started_at", stamp)
+        _write_json(state_file, {"live_started_at": live_started,
                                  "last_snapshot": snapshots.names[end], "active": active,
                                  "detector_version": DETECTOR_VERSION})
     return summary

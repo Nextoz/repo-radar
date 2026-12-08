@@ -1,5 +1,5 @@
 {
-  "source": "Nextoz/repo-radar data branch, 2026-11-13 to 2026-11-16, two repositories selected by ID",
+  "source": "Nextoz/repo-radar data branch, 2026-11-13 to 2026-11-16, five repositories selected by ID",
   "registry": [
     {
       "id": "R_kgDONHoN8A",
@@ -24,6 +24,42 @@
       "license": "AGPL-3.0",
       "fork": false,
       "description": "The personal finance app for everyone (by everyone)"
+    },
+    {
+      "id": "R_kgDOVY1LuQ",
+      "name": "basetenlabs/deepseek-ultrafast",
+      "created_at": "2026-10-27T06:10:13Z",
+      "first_seen": "2026-11-13T18:17:40Z",
+      "source": "search-new",
+      "stars_at_first_seen": 65,
+      "language": "Rust",
+      "license": "NOASSERTION",
+      "fork": false,
+      "description": null
+    },
+    {
+      "id": "R_kgDOVZiX2A",
+      "name": "affifuddin-hazam/ghost-infer",
+      "created_at": "2026-10-27T17:31:27Z",
+      "first_seen": "2026-11-13T18:17:40Z",
+      "source": "search-new",
+      "stars_at_first_seen": 46,
+      "language": "HTML",
+      "license": "Apache-2.0",
+      "fork": false,
+      "description": "Fast local LLM inference for the GPU you already have: one Rust binary, GGUF models, an OpenAI-compatible server and a chat page with a ghost."
+    },
+    {
+      "id": "R_kgDOVcFqUA",
+      "name": "egoist/asuka",
+      "created_at": "2026-10-29T17:21:52Z",
+      "first_seen": "2026-11-13T18:17:40Z",
+      "source": "search-new",
+      "stars_at_first_seen": 23,
+      "language": "Go",
+      "license": "MIT",
+      "fork": false,
+      "description": "[experimental] Cross-platform UI framework using actual OS widgets: UIKit / AndroidViews / Win32 / AppKit / GTK"
     }
   ],
   "snapshots": [
@@ -41,6 +77,24 @@
           "stars": 14565,
           "forks": 1100,
           "pushed_at": "2026-11-13T13:24:53Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 65,
+          "forks": 0,
+          "pushed_at": "2026-11-12T20:58:30Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 46,
+          "forks": 3,
+          "pushed_at": "2026-11-10T07:53:02Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 23,
+          "forks": 2,
+          "pushed_at": "2026-11-13T17:29:13Z"
         }
       ]
     },
@@ -58,6 +112,24 @@
           "stars": 14567,
           "forks": 1100,
           "pushed_at": "2026-11-13T13:24:53Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 65,
+          "forks": 0,
+          "pushed_at": "2026-11-12T20:58:30Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 46,
+          "forks": 3,
+          "pushed_at": "2026-11-10T07:53:02Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 23,
+          "forks": 2,
+          "pushed_at": "2026-11-13T17:29:13Z"
         }
       ]
     },
@@ -75,6 +147,24 @@
           "stars": 14571,
           "forks": 1100,
           "pushed_at": "2026-11-13T13:24:53Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 65,
+          "forks": 0,
+          "pushed_at": "2026-11-12T20:58:30Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 46,
+          "forks": 3,
+          "pushed_at": "2026-11-10T07:53:02Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 23,
+          "forks": 2,
+          "pushed_at": "2026-11-13T17:29:13Z"
         }
       ]
     },
@@ -92,6 +182,24 @@
           "stars": 14767,
           "forks": 1121,
           "pushed_at": "2026-11-13T22:00:45Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 120,
+          "forks": 3,
+          "pushed_at": "2026-11-13T19:33:22Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 71,
+          "forks": 4,
+          "pushed_at": "2026-11-13T23:12:59Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 30,
+          "forks": 2,
+          "pushed_at": "2026-11-13T21:42:05Z"
         }
       ]
     },
@@ -109,6 +217,24 @@
           "stars": 14967,
           "forks": 1139,
           "pushed_at": "2026-11-14T08:14:20Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 170,
+          "forks": 4,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 166,
+          "forks": 10,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 145,
+          "forks": 9,
+          "pushed_at": "2026-11-14T09:41:07Z"
         }
       ]
     },
@@ -126,6 +252,24 @@
           "stars": 15158,
           "forks": 1155,
           "pushed_at": "2026-11-14T08:14:20Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 269,
+          "forks": 9,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 209,
+          "forks": 13,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 188,
+          "forks": 10,
+          "pushed_at": "2026-11-14T11:19:26Z"
         }
       ]
     },
@@ -143,6 +287,24 @@
           "stars": 15259,
           "forks": 1264,
           "pushed_at": "2026-11-14T21:30:19Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 317,
+          "forks": 15,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 230,
+          "forks": 14,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 197,
+          "forks": 10,
+          "pushed_at": "2026-11-14T21:58:31Z"
         }
       ]
     },
@@ -160,6 +322,24 @@
           "stars": 15421,
           "forks": 1314,
           "pushed_at": "2026-11-15T04:58:28Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 362,
+          "forks": 19,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 234,
+          "forks": 14,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 214,
+          "forks": 10,
+          "pushed_at": "2026-11-14T21:58:31Z"
         }
       ]
     },
@@ -177,6 +357,24 @@
           "stars": 15594,
           "forks": 1365,
           "pushed_at": "2026-11-15T12:31:47Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 398,
+          "forks": 28,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 236,
+          "forks": 15,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 233,
+          "forks": 10,
+          "pushed_at": "2026-11-15T14:27:38Z"
         }
       ]
     },
@@ -194,6 +392,24 @@
           "stars": 15684,
           "forks": 1371,
           "pushed_at": "2026-11-15T22:08:56Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 408,
+          "forks": 29,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 237,
+          "forks": 15,
+          "pushed_at": "2026-11-14T02:08:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 242,
+          "forks": 10,
+          "pushed_at": "2026-11-15T20:59:42Z"
         }
       ]
     },
@@ -211,6 +427,24 @@
           "stars": 15791,
           "forks": 1383,
           "pushed_at": "2026-11-16T05:11:28Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 421,
+          "forks": 30,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 237,
+          "forks": 15,
+          "pushed_at": "2026-11-16T01:26:24Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 254,
+          "forks": 11,
+          "pushed_at": "2026-11-15T20:59:42Z"
         }
       ]
     },
@@ -228,6 +462,24 @@
           "stars": 15952,
           "forks": 1391,
           "pushed_at": "2026-11-16T19:24:07Z"
+        },
+        {
+          "id": "R_kgDOVY1LuQ",
+          "stars": 446,
+          "forks": 31,
+          "pushed_at": "2026-11-14T05:24:43Z"
+        },
+        {
+          "id": "R_kgDOVZiX2A",
+          "stars": 239,
+          "forks": 15,
+          "pushed_at": "2026-11-16T18:19:32Z"
+        },
+        {
+          "id": "R_kgDOVcFqUA",
+          "stars": 267,
+          "forks": 13,
+          "pushed_at": "2026-11-16T19:21:34Z"
         }
       ]
     }

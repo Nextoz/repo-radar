@@ -11,10 +11,10 @@ from pathlib import Path
 from statistics import median
 from urllib.parse import quote
 
-from . import store
+from . import config, store
 
 
-STALE_AFTER = timedelta(hours=7)
+STALE_AFTER = timedelta(hours=config.STALE_WARN_HOURS)
 LOOKAHEAD = timedelta(days=14)
 LANE_LIMIT = 12
 REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
@@ -146,14 +146,19 @@ def _live_alert(flag: dict, sighting: dict | None, timed: tuple | None,
 def _scoreboard(data_dir: Path, runs: list[dict], registry: dict, current: dict,
                 newest: Path | None, as_of: datetime) -> dict:
     first_sighting, complete_polls, first_timed = _trending(data_dir, runs)
-    live_started = _read(data_dir / "detect" / "state.json").get("live_started_at")
+    state = _read(data_dir / "detect" / "state.json")
+    live_started = state.get("live_started_at")
+    version = state.get("detector_version")
     coverage_started = min((row["started_at"] for row in runs if row.get("established_ok") is True),
                            default=None)
+    # Misses only count from when the current detector went live; earlier ones it could not have caught.
+    if coverage_started and live_started:
+        coverage_started = max(coverage_started, live_started)
     live = []
     alert_ids = set()
     for flag in store.read_jsonl(data_dir / "detect" / "flags.jsonl"):
         node_id = flag.get("id")
-        if not node_id or not _time(flag.get("issued_at")):
+        if not node_id or not _time(flag.get("issued_at")) or flag.get("detector_version") != version:
             continue
         alert = _live_alert(flag, first_sighting.get(node_id), first_timed.get(node_id),
                             complete_polls, as_of)

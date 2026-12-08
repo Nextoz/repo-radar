@@ -83,3 +83,23 @@ class SiteTests(unittest.TestCase):
                                first, [], beginning + timedelta(days=1))
         self.assertEqual(row["classification"], "unclassifiable")
         self.assertNotIn("lead_hours_min", row)
+
+    def test_scoreboard_counts_only_alerts_from_the_current_detector(self):
+        detect = self.data / "detect"
+        detect.mkdir(parents=True)
+        (detect / "state.json").write_text(json.dumps(
+            {"live_started_at": "2026-12-09T01:00:00Z", "detector_version": 2}), encoding="utf-8")
+        flags = [{"id": "old", "name": "a/old", "issued_at": "2026-12-08T23:00:00Z", "detector_version": 1},
+                 {"id": "new", "name": "a/new", "issued_at": "2026-12-09T08:00:00Z", "detector_version": 2}]
+        store.append_jsonl(detect / "flags.jsonl", flags)
+        score = site._scoreboard(self.data, [], {}, {}, None, datetime(2026, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual([row["id"] for row in score["alerts"]], ["new"])
+
+    def test_misses_are_counted_only_from_when_the_current_detector_went_live(self):
+        detect = self.data / "detect"
+        detect.mkdir(parents=True)
+        (detect / "state.json").write_text(json.dumps(
+            {"live_started_at": "2026-12-09T01:00:00Z", "detector_version": 2}), encoding="utf-8")
+        runs = [{"started_at": "2026-12-08T17:00:00Z", "established_ok": True}]
+        score = site._scoreboard(self.data, runs, {}, {}, None, datetime(2026, 12, 10, tzinfo=timezone.utc))
+        self.assertEqual(score["coverage_started_at"], "2026-12-09T01:00:00Z")

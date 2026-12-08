@@ -11,7 +11,10 @@ from radar import detect, store
 CAPTURE = json.loads((Path(__file__).parent / "fixtures" / "detection_history.json").read_text(encoding="utf-8"))
 SIGNAL = "2026-11-15T06:34:48Z"
 ISSUED = "2026-12-08T17:20:00Z"
-BREAKOUT_IDS = {row["id"] for row in CAPTURE["registry"]}
+# Real early catches from SPEC 2.1, all under 30 days old in mid-November.
+BREAKOUT_IDS = {"R_kgDOVY1LuQ", "R_kgDOVcFqUA", "R_kgDOVZiX2A"}
+# Over a year old; their only baseline in the first three days is the lifetime average.
+OLD_IDS = {"R_kgDONHoN8A", "R_kgDOPRMXrw"}
 
 
 class DetectionTests(unittest.TestCase):
@@ -35,7 +38,7 @@ class DetectionTests(unittest.TestCase):
     def test_replay_preserves_the_observed_hold_without_inventing_issuance_time(self):
         self.add_snapshots(0, 12)
         result = detect.run(self.data, replay=True)
-        self.assertEqual(result["new_flags"], 2)
+        self.assertEqual(result["new_flags"], 3)
         flags = self.flags(replay=True)
         self.assertEqual({row["id"] for row in flags}, BREAKOUT_IDS)
         self.assertTrue(all(row["signal_at"] == SIGNAL and row["issued_at"] is None for row in flags))
@@ -48,7 +51,7 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(detect.run(self.data)["new_flags"], 0)
         self.add_snapshots(7, 8)
         clock = lambda: datetime.fromisoformat(ISSUED)
-        self.assertEqual(detect.run(self.data, clock=clock)["new_flags"], 2)
+        self.assertEqual(detect.run(self.data, clock=clock)["new_flags"], 3)
         flags = self.flags()
         self.assertEqual({row["id"] for row in flags}, BREAKOUT_IDS)
         self.assertTrue(all(row["signal_at"] == SIGNAL and row["issued_at"] == ISSUED for row in flags))
@@ -70,3 +73,25 @@ class DetectionTests(unittest.TestCase):
         latest = json.loads((self.data / "detect" / "latest.json").read_text(encoding="utf-8"))
         self.assertLess(latest["history_hours"], 24)
         self.assertEqual(latest["repos"], [])
+
+    def test_an_older_repo_is_never_flagged_on_its_lifetime_average(self):
+        # Breaks if the age limit on the lifetime baseline in detect._rank is removed:
+        # both old repos then qualify in the first three days, as they did in detector v1.
+        self.add_snapshots(0, 12)
+        detect.run(self.data, replay=True)
+        self.assertFalse(OLD_IDS & {row["id"] for row in self.flags(replay=True)})
+        latest = json.loads((self.data / "detect" / "replay" / "latest.json").read_text(encoding="utf-8"))
+        sources = {row["id"]: row["baseline_source"] for row in latest["repos"]}
+        self.assertTrue(all(sources.get(repo_id) in (None, "72h", "7d") for repo_id in OLD_IDS))
+
+    def test_a_new_detector_version_restarts_the_live_record(self):
+        # Breaks if live_started_at is carried over from an older detector version.
+        self.add_snapshots(0, 7)
+        old_state = {"live_started_at": "2026-12-01T00:00:00Z", "last_snapshot": "x",
+                     "active": {}, "detector_version": detect.DETECTOR_VERSION - 1}
+        (self.data / "detect").mkdir(parents=True)
+        (self.data / "detect" / "state.json").write_text(json.dumps(old_state), encoding="utf-8")
+        detect.run(self.data, clock=lambda: datetime.fromisoformat(ISSUED))
+        state = json.loads((self.data / "detect" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["detector_version"], detect.DETECTOR_VERSION)
+        self.assertEqual(state["live_started_at"], ISSUED)
