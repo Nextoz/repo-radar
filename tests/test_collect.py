@@ -355,7 +355,7 @@ class CollectRunTests(unittest.TestCase):
         self.assertEqual(third.new_repos, 0)
 
     def test_status_is_unhealthy_when_the_last_run_failed_or_the_clock_is_wrong(self):
-        run(self.data, datetime.now(timezone.utc), FakeGitHub(fail_second_page=True))
+        run(self.data, datetime.now(timezone.utc), FakeGitHub(fail_search=True))
         self.assertEqual(cli.main(["status", "--data", str(self.data)]), 1)
         other = Path(self.tmp.name) / "future"
         run(other, datetime.now(timezone.utc) + timedelta(hours=5), FakeGitHub())
