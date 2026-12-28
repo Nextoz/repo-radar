@@ -16,6 +16,10 @@ MAX_WINDOW_HOURS = 36
 STAGE_SPARK_MAX = 100
 STAGE_RISING_MAX = 1000
 CANDIDATE_LIMIT = 300
+# Alerts from one run with nearly the same stars and gain are labelled as a group on the site.
+BURST_MIN_ALERTS = 100
+BURST_STAR_SPREAD = 0.15
+BURST_GAIN_SPREAD = 0.25
 LIFETIME_BASELINE_MAX_DAYS = 30  # older repos need 72 h of own history for a baseline
 
 # AI judge (WP5). Prices are USD per million tokens from the model's price list.
