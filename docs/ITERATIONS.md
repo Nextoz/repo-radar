@@ -203,3 +203,21 @@ the X-ray demo target. Both choices are left to the owner.
 A backup trigger on the owner's PC now starts the collector every three hours
 and after the network reconnects, because GitHub's hourly schedule was running
 far less often.
+
+## The karpov.dk look and new charts (28 Dec 2026)
+
+The owner disliked the green look. Three Claude Opus and three GPT-6.3-Astra
+reviewers studied the site independently, and the redesign combines their
+strongest ideas:
+
+- **Scope:** one spoke for each repository that newly reached Trending. Inside
+  the ring the radar was first, outside it was late, and misses stay visible.
+- **Breakout map:** every live alert against the detector's actual rule, with a
+  day slider and a view of which alerts were early.
+- **Repository page:** stars against where the usual pace would have led.
+- **Scoreboard:** lead times drawn as ranges, one mark for each alert, and one
+  page for each day in place of a single table of 1,904 rows.
+
+The site is still static Python output without dependencies. JavaScript adds
+hovering, filtering and the day slider; the charts and tables work without it.
+The detector and the stored data are unchanged.

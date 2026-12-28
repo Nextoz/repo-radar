@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from radar import site, store
+from radar import charts, config, site, store
 from tests.test_collect import FakeGitHub, SEARCH_DAY, run
 
 
@@ -56,6 +56,59 @@ class SiteTests(unittest.TestCase):
         page = next((self.html / "repos").glob("*.html")).read_text(encoding="utf-8")
         self.assertIn(f'href="https://github.com/{metadata["name"]}"', page)
         self.assertIn('href="../index.html"', page)
+
+    def test_large_alert_group_is_labelled_counted_and_never_linked(self):
+        group = [{"issued_at": "2026-12-24T17:27:52Z", "id": f"n{index}", "name": f"owner{index}/tool",
+                  "stars": 320 + index % 9, "gain_24h": 110 + index % 7, "baseline": 7, "classification": "pending"}
+                 for index in range(config.BURST_MIN_ALERTS)]
+        other = group[0] | {"id": "other", "name": "real/project", "stars": 5000, "gain_24h": 400}
+        alerts = [*group, other]
+        site._mark_bursts(alerts)
+        self.assertEqual(sum(bool(row.get("burst")) for row in alerts), config.BURST_MIN_ALERTS)
+        self.assertNotIn("burst", other)
+        page = site._alert_day("2026-12-24", alerts, {}, ["2026-12-24"])
+        self.assertIn(f"{len(alerts)} alerts were logged", page)
+        self.assertIn("owner3/tool", page)
+        self.assertNotIn("github.com/owner3/tool", page)
+        self.assertIn("github.com/real/project", page)
+
+    def test_a_group_below_the_limit_is_not_labelled(self):
+        alerts = [{"issued_at": "2026-12-24T17:27:52Z", "stars": 320, "gain_24h": 110}
+                  for _ in range(config.BURST_MIN_ALERTS - 1)]
+        site._mark_bursts(alerts)
+        self.assertFalse(any(row.get("burst") for row in alerts))
+
+    def test_usual_pace_is_worded_without_a_multiple(self):
+        for pace, words in ((-51, "was losing 51 a day"), (0, "was flat before"), (77.4, "usually 77 a day"),
+                            (None, "usual pace not known yet")):
+            self.assertEqual(site._usual({"baseline": pace}), words)
+
+    def test_gain_is_shown_for_the_hours_actually_measured(self):
+        self.assertEqual(site._measured({"gain_24h": 240, "window_hours": 12}), ("+120", "stars in 12 h"))
+        self.assertEqual(site._measured({"gain_24h": None})[0], "—")
+
+    def test_cohort_puts_each_new_trending_repository_in_one_group(self):
+        alert = {"issued_at": "2026-12-20T00:00:00Z", "last_absent_at": "2026-12-20T06:00:00Z",
+                 "trending_finished_at": "2026-12-20T12:00:00Z", "lead_hours_min": 6, "lead_hours_max": 12,
+                 "classification": "early", "in_cohort": True, "name": "a/ahead"}
+        score = {"alerts": [alert, alert | {"in_cohort": False, "name": "b/old"}],
+                 "misses": [{"name": "c/missed", "watched_before": True, "ts": None},
+                            {"name": "d/late-join", "watched_before": False, "ts": None}]}
+        self.assertEqual([(group, row["name"]) for group, row in charts.cohort(score)],
+                         [("early", "a/ahead"), ("missed", "c/missed"), ("unwatched", "d/late-join")])
+        self.assertEqual(charts.scope(score, lambda row: None).count("<g class=\"sp "), 3)
+
+    def test_owner_branding_accepts_only_https_links_and_is_escaped(self):
+        profile = self.inputs.parent / "profile"
+        profile.mkdir()
+        (profile / "site.json").write_text(json.dumps({
+            "brand": "<b>me</b>", "home_url": "javascript:alert(1)", "source_url": "https://example.org/x"}), encoding="utf-8")
+        found = site._site_profile(profile)
+        self.assertNotIn("home_url", found)
+        self.assertEqual(found["source_url"], "https://example.org/x")
+        page = site._shell("T", "", {"watchlist": 0, "site": {"brand": "<b>me</b>", "home_url": "https://example.org"}})
+        self.assertIn("&lt;b&gt;me&lt;/b&gt;", page)
+        self.assertEqual(site._site_profile(None), {})
 
     def test_live_time_range_uses_poll_bounds_instead_of_collector_start(self):
         beginning = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)

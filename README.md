@@ -61,6 +61,8 @@ Only the running collector and detector can produce live alert evidence.
 2. Edit the bullet list in `profile/interests.md` to choose terms for your
    dashboard's **For you** lane. The profile is public and the lane matches
    these keywords against repository metadata.
+   Replace the name and links in `profile/site.json` with your own, or delete
+   the file for a site without owner branding.
 3. In **Settings → Pages**, choose **GitHub Actions** as the source.
 4. In **Actions → Collect**, enable workflows if asked, then select **Run
    workflow**.

@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
-from html import escape
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from urllib.parse import quote
 
-from . import config, store
+from . import charts, config, store
 
 
 STALE_AFTER = timedelta(hours=config.STALE_WARN_HOURS)
@@ -21,7 +20,7 @@ REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 FILE_KEY = re.compile(r"[A-Za-z0-9_-]+\Z")
 CLASS_LABELS = {
     "early": "Early", "ambiguous": "Ambiguous", "late": "Late",
-    "unclassifiable": "Timing unknown", "pending": "No Trending sighting",
+    "unclassifiable": "Timing unknown", "pending": "Not seen on Trending",
 }
 
 
@@ -143,6 +142,34 @@ def _live_alert(flag: dict, sighting: dict | None, timed: tuple | None,
     return alert
 
 
+def _mark_bursts(alerts: list[dict]) -> None:
+    """Label large groups of alerts from one run that have nearly the same stars and gain."""
+    runs = defaultdict(list)
+    for alert in alerts:
+        if alert.get("stars") and alert.get("gain_24h"):
+            runs[alert["issued_at"]].append(alert)
+    for rows in runs.values():
+        if len(rows) < config.BURST_MIN_ALERTS:
+            continue
+        stars, gain = median(row["stars"] for row in rows), median(row["gain_24h"] for row in rows)
+        alike = [row for row in rows if abs(row["stars"] / stars - 1) <= config.BURST_STAR_SPREAD
+                 and abs(row["gain_24h"] / gain - 1) <= config.BURST_GAIN_SPREAD]
+        if len(alike) >= config.BURST_MIN_ALERTS:
+            for row in alike:
+                row["burst"] = True
+
+
+def _site_profile(profile: Path | None) -> dict:
+    """Optional owner branding. Only plain text and https links are accepted."""
+    if profile is None or not profile.is_dir():
+        return {}
+    raw = _read(profile / "site.json")
+    clean = {key: str(raw[key])[:120] for key in ("brand", "owner", "tagline") if raw.get(key)}
+    clean.update({key: raw[key] for key in ("home_url", "source_url")
+                  if isinstance(raw.get(key), str) and re.fullmatch(r"https://[^\s\"'<>]+", raw[key])})
+    return clean
+
+
 def _scoreboard(data_dir: Path, runs: list[dict], registry: dict, current: dict,
                 newest: Path | None, as_of: datetime) -> dict:
     first_sighting, complete_polls, first_timed = _trending(data_dir, runs)
@@ -164,8 +191,13 @@ def _scoreboard(data_dir: Path, runs: list[dict], registry: dict, current: dict,
                             complete_polls, as_of)
         if node_id in current:
             alert["excluded_reason"] = current[node_id].get("excluded_reason")
+        # The headline cohort: repositories that newly reached Trending while the detector was live.
+        alert["in_cohort"] = bool(coverage_started and node_id in first_timed
+                                  and first_sighting[node_id]["ts"] > coverage_started)
         live.append(alert)
         alert_ids.add(node_id)
+
+    _mark_bursts(live)
 
     cohort = []
     if coverage_started:
@@ -290,12 +322,13 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
         "built_at": store.iso(now), "watchlist": len(registry) - len(registry.keys() & store.load_gone(data_dir)),
         "stale": newest is None or not timedelta(0) <= now - newest <= STALE_AFTER,
         "collector_ok": runs[-1].get("ok") if runs else None,
+        "site": _site_profile(profile),
     }
     _json(out / "health.json", health)
     _json(out / "scoreboard.json", _scoreboard(data_dir, runs, registry, cards,
                                                 snapshots[-1] if snapshots else None, now))
     _json(out / "radar.json", {
-        "breaking": breaking[:LANE_LIMIT], "breaking_count": len(breaking),
+        "breaking": breaking, "breaking_count": len(breaking),
         "matched": matched[:LANE_LIMIT], "has_profile": bool(terms), "excluded": excluded,
         "for_you_mode": for_you_mode, "judged_count": len(judged), "eligible_count": len(eligible),
         "judge_stopped": judge_stop,
@@ -304,60 +337,18 @@ def build_data(data_dir: Path, out: Path, profile: Path | None = None) -> None:
     })
 
 
-STYLE = """
-:root{color-scheme:light dark;--bg:#edf3f1;--panel:#fff;--ink:#172725;--muted:#4a625e;
---line:#c6d6d2;--accent:#116d56;--wash:#dceee8;--warn:#7f460b;--warn-bg:#f8e9d3;
---hero:#14342e;--hero-ink:#f2fffa;--hero-muted:#b2d8ca;--shadow:0 12px 30px #233f2a0a;
-font:16px/1.5 'Segoe UI',system-ui,sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#111d1a;--panel:#182923;--ink:#e7f2ee;
---muted:#b0c9bf;--line:#39554c;--accent:#86ddba;--wash:#26483d;--warn:#ffd29b;
---warn-bg:#4a321d;--hero:#1d4437;--hero-ink:#effff8;--hero-muted:#c4e7db}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}
-a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
-.shell{width:min(1200px,100% - 2.5rem);margin:auto}.top,.bottom{border-block-end:1px solid var(--line);background:var(--panel)}
-.top .shell,.bottom .shell{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1rem 0}
-.bottom{margin-top:3rem;border-block-start:1px solid var(--line);border-block-end:0;color:var(--muted);font-size:.875rem}
-.wordmark{display:flex;align-items:center;gap:.65rem;color:var(--ink);font-weight:760;text-decoration:none}
-.mark{width:24px;height:24px;border:1.75px solid currentColor;border-radius:50%;position:relative;color:var(--accent)}
-.mark::before{content:'';position:absolute;inset:5px;border:1.5px solid;border-radius:50%}
-.mark::after{content:'';position:absolute;width:13px;height:2px;background:currentColor;top:10px;left:10px;transform:rotate(-40deg);transform-origin:left}
-nav{display:flex;gap:1.1rem;align-items:center}nav a{font-size:.92rem;color:var(--muted);text-decoration:none}
-nav a:hover,nav a[aria-current=page]{color:var(--ink);text-decoration:underline}
-.hero{background:var(--hero);color:var(--hero-ink);padding:clamp(1.25rem,4vw,3rem);margin:1.5rem 0;
-border-radius:1rem;background-image:repeating-radial-gradient(circle at 100% 20%,transparent 0 32px,#b6f0dc18 33px,transparent 34px 65px)}
-.hero p{color:var(--hero-muted);max-width:62ch}.hero a{color:var(--hero-ink)}
-h1,h2,h3,p{margin:0}h1{font-size:clamp(1.8rem,4.7vw,3.55rem);line-height:1.1;letter-spacing:-.052em;overflow-wrap:anywhere}
-h2{font-size:1.2rem;line-height:1.3;letter-spacing:-.02em}h3{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
-p+p,.hero h1+p,.panel h2+p,.lane h2+p{margin-top:.55rem}.muted{color:var(--muted)}
-.stats,.lanes,.details{display:grid;gap:1rem}.stats{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin-bottom:1.6rem}
-.lanes{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));align-items:start}.lane{display:grid;gap:.85rem}
-.details{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}
-.metric,.panel,.card{border:1px solid var(--line);background:var(--panel);border-radius:.7rem;box-shadow:var(--shadow)}
-.metric{padding:1rem;font-size:.86rem;color:var(--muted)}.metric strong{display:block;color:var(--ink);font:700 clamp(1.15rem,2.8vw,2rem)/1.2 ui-monospace,monospace;margin:.27rem 0}
-.card,.panel{padding:clamp(1rem,2.7vw,1.4rem)}.card{display:grid;gap:.65rem;overflow-wrap:anywhere}
-.stack{display:grid;gap:.85rem}.row{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.spread{justify-content:space-between}
-.badge{font-size:.75rem;font-weight:650;border-radius:999px;padding:.13rem .5rem;background:var(--wash);color:var(--accent)}
-.warn{background:var(--warn-bg);color:var(--warn)}.soft{font-size:.875rem;color:var(--muted)}.number{font-variant-numeric:tabular-nums}
-.card h3 a{color:var(--ink);text-decoration:none}.card h3 a:hover{text-decoration:underline}
-.chart{position:relative;height:48px;min-width:110px;flex:1;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 25%)}
-.chart.large{height:185px;margin:1.2rem 0 .45rem}.area{position:absolute;inset:0;background:linear-gradient(to top,var(--wash),var(--accent))}
-.marker{position:absolute;inset-block:0;width:1px;background:var(--ink);border-inline-start:1px dashed var(--panel)}
-.pace{font:650 1.15rem/1.2 ui-monospace,monospace;color:var(--accent)}
-.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}
-th,td{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
-th{color:var(--muted);font-size:.8rem}td time{white-space:nowrap}code{overflow-wrap:anywhere}
-.panel ul{padding-left:1.2rem;margin:.75rem 0 .15rem}.section{margin-top:1.15rem}
-summary{cursor:pointer;font-weight:650}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media(max-width:650px){.shell{width:calc(100% - 1.25rem)}.details{grid-template-columns:1fr}.top .shell{gap:.65rem}.top nav{gap:.65rem}.hero{margin:1rem 0}}
-""".lstrip()
+WEB = Path(__file__).with_name("web")
+SUN = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
+       '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>')
+ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1020'/%3E"
+        "%3Cg fill='none' stroke='%2338bdf8' stroke-width='2'%3E%3Ccircle cx='16' cy='16' r='10'/%3E%3Ccircle cx='16' cy='16' r='4'/%3E%3Cpath d='M16 16l7-7'/%3E%3C/g%3E%3C/svg%3E")
+SHOWN = 8  # rows visible in each group before the visitor opens the rest
 
-
-def _text(value: object) -> str:
-    return escape(str(value)) if value is not None else ""
+_text = charts.text
 
 
 def _number(value: float | None, decimals: int = 0) -> str:
-    return "—" if value is None else f"{value:,.{decimals}f}"
+    return "—" if value is None else f"{value:,.{decimals}f}".replace("-", "−")
 
 
 def _timestamp(value: str | None) -> str:
@@ -367,7 +358,12 @@ def _timestamp(value: str | None) -> str:
     return f'<time datetime="{_text(value)}">{dt:%d %b %Y, %H:%M} UTC</time>'
 
 
-def _shell(title: str, body: str, health: dict, prefix: str = "", active: str = "") -> str:
+def _day(value: str) -> str:
+    return f"{datetime.strptime(value[:10], '%Y-%m-%d'):%d %b}"
+
+
+def _shell(title: str, body: str, health: dict, prefix: str = "", active: str = "", about: str = "") -> str:
+    owner = health.get("site") or {}
     nav = [("Radar", "index.html"), ("Scoreboard", "scoreboard.html"), ("How it works", "how.html")]
     links = []
     for label, path in nav:
@@ -380,165 +376,268 @@ def _shell(title: str, body: str, health: dict, prefix: str = "", active: str = 
         status = '<span class="badge warn">Snapshot was stale at build time</span>'
     elif health.get("collector_ok") is False:
         status = '<span class="badge warn">Latest collection had errors</span>'
+    parent = ""
+    if owner.get("home_url"):
+        parent = f'<a class="up" href="{_text(owner["home_url"])}">{_text(owner.get("brand") or "Home")}</a>'
+    name = "/radar" if parent else "Repo Radar"
+    credit = _text(owner.get("owner") or "")
+    if credit:
+        site = f'<a href="{_text(owner["home_url"])}">{credit}</a>' if owner.get("home_url") else credit
+        credit = f'<span>Built by {site}{" · " + _text(owner["tagline"]) if owner.get("tagline") else ""}</span>'
+    if owner.get("source_url"):
+        credit += f'<a href="{_text(owner["source_url"])}">Source code</a>'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_text(title)} | Repo Radar</title><link rel="stylesheet" href="{prefix}radar.css"></head><body>
-<header class="top"><div class="shell"><a class="wordmark" href="{prefix}index.html">
-<span class="mark" aria-hidden="true"></span>Repo Radar</a><nav aria-label="Main">{''.join(links)}</nav></div></header>
-<main class="shell">{body}</main><footer class="bottom"><div class="shell">
-<span>Snapshot {_timestamp(health.get('snapshot_at'))} · {_number(health.get('watchlist'))} watched repositories</span>{status}
+<title>{_text(title)} | Repo Radar</title><meta name="description" content="{_text(about or 'Repositories gaining GitHub stars faster than usual, checked against GitHub Trending.')}">
+<link rel="icon" href="{ICON}"><link rel="stylesheet" href="{prefix}radar.css"><script src="{prefix}theme.js"></script><script src="{prefix}radar.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header class="top"><div class="shell"><div class="brand">{parent}<a href="{prefix}index.html" aria-label="Repo Radar, home">{name}</a><i aria-hidden="true"></i></div>
+<nav aria-label="Main">{''.join(links)}<button id="theme" type="button">{SUN}</button></nav></div></header>
+<main class="shell" id="main">{body}</main><footer class="bottom"><div class="shell">
+<span>Snapshot {_timestamp(health.get('snapshot_at'))} · {_number(health.get('watchlist'))} watched repositories {status}</span>{credit}
 </div></footer></body></html>
 """
 
 
-def _hero(heading: str, intro: str) -> str:
-    return f'<section class="hero"><h1>{_text(heading)}</h1>{intro}</section>'
+def _head(heading: str, intro: str, eyebrow: str = "") -> str:
+    top = f'<p class="eyebrow">{eyebrow}</p>' if eyebrow else ""
+    return f'<section>{top}<h1>{_text(heading)}</h1>{intro}'
 
 
-def _metric(label: str, value: str, detail: str = "") -> str:
-    return f'<div class="metric">{_text(label)}<strong>{_text(value)}</strong>{_text(detail)}</div>'
-
-
-def _chart(row: dict, large: bool = False) -> str:
-    points = [(_time(stamp), stars) for stamp, stars in row.get("series", [])]
-    points = sorted(point for point in points if point[0] is not None)
-    if len(points) < 2 or points[0][0] == points[-1][0]:
-        return '<p class="soft">Waiting for more star observations.</p>'
-    start, finish = points[0][0], points[-1][0]
-    top, bottom = max(stars for _, stars in points), min(stars for _, stars in points)
-    duration = (finish - start).total_seconds()
-    span = max(top - bottom, 1)
-    coords = [f"{(dt-start).total_seconds()/duration*100:.3f}% {90-(stars-bottom)/span*80:.3f}%"
-              for dt, stars in points]
-    area = f'<div class="area" style="clip-path:polygon(0 100%,{",".join(coords)},100% 100%)"></div>'
-    markers = []
-    if large:
-        for key, title in [("first_flagged_at", "First alert"), ("trending_first_seen", "Trending first observed")]:
-            instant = _time(row.get(key))
-            if instant and start <= instant <= finish:
-                position = (instant - start).total_seconds() / duration * 100
-                markers.append(f'<div class="marker" title="{title}" style="left:{position:.3f}%"></div>')
-    label = f"Stars from {points[0][1]:,} to {points[-1][1]:,}. Observed range {bottom:,} to {top:,}."
-    classes = "chart large" if large else "chart"
-    return f'<div class="{classes}" role="img" aria-label="{_text(label)}">{area}{"".join(markers)}</div>'
+def _fact(value: str, detail: str) -> str:
+    return f'<div><strong>{_text(value)}</strong>{_text(detail)}</div>'
 
 
 def _repo_link(row: dict, path: str = "repos/", cards: dict | None = None) -> str:
     name = _text(row.get("name")) or "Unnamed repository"
-    key = row.get("key")
-    if key and FILE_KEY.fullmatch(key):
-        return f'<a href="{path}{key}.html">{name}</a>'
-    if cards and row.get("id") in cards:
-        return _repo_link(cards[row["id"]], path)
-    url = _github_url(row.get("name") or "")
-    return f'<a href="{_text(url)}">{name}</a>' if url else name
+    if row.get("burst"):
+        return name  # look-alike groups are named, never linked
+    href = _href(row, path, cards)
+    return f'<a href="{_text(href)}">{name}</a>' if href else name
 
 
-def _ai_summary(judge: dict | None) -> str:
-    if not judge:
-        return ""
-    return (f'<p class="soft"><span class="badge">AI summary</span> {_text(judge["summary"])} '
-            f'<span class="soft">({_text(judge["substance"])})</span></p>')
+def _href(row: dict, path: str = "repos/", cards: dict | None = None) -> str | None:
+    if row.get("burst"):
+        return None
+    known = row if row.get("key") else (cards or {}).get(row.get("id"), {})
+    if FILE_KEY.fullmatch(known.get("key") or ""):
+        return f"{path}{known['key']}.html"
+    return _github_url(row.get("name") or "")
 
 
-def _card(row: dict, show_match: bool) -> str:
-    caption = f'{_text(row.get("language") or "Language unspecified")} · {_number(row.get("stars"))} stars'
-    notes = []
-    if (row.get("fork_ratio") or 0) >= .3:
-        notes.append(f'<span class="badge warn">Many forks · {row["fork_ratio"]:.0%} of star count</span>')
-    if row.get("trending_first_seen"):
-        notes.append('<span class="badge">Seen on Trending</span>')
+def _usual(row: dict) -> str:
+    """The baseline in words. A multiple would be meaningless when stars were falling."""
+    pace = row.get("baseline")
+    if pace is None:
+        return "usual pace not known yet"
+    if pace < -1:
+        return f"was losing {_number(-pace)} a day"
+    if pace < 1:
+        return "was flat before"
+    label = "average since creation" if row.get("baseline_source") == "lifetime" else "usually"
+    return f"{label} {_number(pace)} a day"
+
+
+def _measured(row: dict) -> tuple[str, str]:
+    """The stars actually gained, over the hours actually measured."""
+    gain, hours = row.get("gain_24h"), row.get("window_hours")
+    if gain is None:
+        return "—", "24 h change unavailable"
+    if not hours:
+        return f"{gain:+,.0f}".replace("-", "−"), "stars in 24 h"
+    return f"{gain * hours / 24:+,.0f}".replace("-", "−"), f"stars in {hours:.0f} h"
+
+
+def _recovering(row: dict) -> bool:
+    points = charts.series(row)
+    return len(points) > 1 and max(stars for _, stars in points) > points[-1][1]
+
+
+def _row(row: dict, span: tuple, show_match: bool = False) -> str:
+    notes = [_text(row.get("language") or "Language unspecified")]
     if row.get("first_flagged_at"):
-        notes.append(f'First flagged {_timestamp(row["first_flagged_at"])}')
+        notes.append(f'Flagged {charts.short(row["first_flagged_at"])}')
+    github = _github_url(row.get("name") or "")
+    if github:
+        notes.append(f'<a href="{_text(github)}">GitHub<span class="sr-only">: {_text(row["name"])}</span></a>')
+    tags = []
+    if row.get("trending_first_seen"):
+        tags.append('<span class="tag">Seen on Trending</span>')
+    if (row.get("fork_ratio") or 0) >= .3:
+        tags.append(f'<span class="tag warn">Many forks: {row["fork_ratio"]:.0%} of star count</span>')
     judge = row.get("judge")
-    if show_match and judge:
-        notes.append(f'AI-estimated fit {judge["fit"]}: {_text(judge["fit_reason"])}')
-    elif show_match:
-        notes.append(f'Matched {_text(", ".join(row["matches"]))}')
     if judge and judge.get("injection_suspected"):
-        notes.append('<span class="badge warn">Possible instruction-like text</span>')
-    stage = _text(row.get("stage") or "")
-    gain = row.get("gain_24h")
-    growth = f'{gain:+,.0f} stars / 24 h' if gain is not None else '24 h change unavailable'
-    return f"""<article class="card"><div class="row spread"><h3>{_repo_link(row)}</h3><span class="badge">{stage}</span></div>
-<p>{_text(row.get('description') or 'No description provided.')}</p>{_ai_summary(judge)}<div class="row">
-{_chart(row)}<div><div class="pace">{_number(row.get('acceleration'), 1)}×</div><div class="soft">usual pace</div></div></div>
-<div class="row spread soft"><span>{caption}</span><strong>{growth}</strong></div>
-<div class="row soft">{' '.join(notes)}</div></article>"""
+        tags.append('<span class="tag warn">Possible instruction-like text</span>')
+    extra = ""
+    if judge:
+        extra += f'<p class="soft"><span class="badge">AI summary</span> {_text(judge["summary"])} ({_text(judge["substance"])})</p>'
+    if show_match:
+        extra += (f'<p class="soft">AI-estimated fit {judge["fit"]}: {_text(judge["fit_reason"])}</p>' if judge
+                  else f'<p class="soft">Matched {_text(", ".join(row["matches"]))}</p>')
+    gain, over = _measured(row)
+    now = f'{_number(row.get("stars"))} stars now'
+    points = charts.series(row)
+    if _recovering(row):
+        when, peak = max(points, key=lambda point: point[1])
+        now += f", {peak:,} on {when:%d %b}"
+    find = f'{row.get("name") or ""} {row.get("description") or ""}'.casefold()
+    return (f'<li class="repo" data-find="{_text(find)}" data-lang="{_text(row.get("language") or "")}"><div><h3>{_repo_link(row)}</h3>'
+            f'<p class="about">{_text(row.get("description") or "No description provided.")}</p>{extra}'
+            f'<p class="meta">{" · ".join(notes)}{"".join(tags)}</p></div>{charts.strip(row, *span)}'
+            f'<div class="nums"><strong>{gain}</strong><span>{over}</span><span>{_usual(row)}</span><span>{now}</span></div></li>')
 
 
-def _lane(title: str, rows: list[dict], empty: str, subheading: str = "", show_match: bool = False) -> str:
-    cards = "".join(_card(row, show_match) for row in rows) or f'<p class="panel muted">{_text(empty)}</p>'
-    subtitle = f'<p class="soft">{_text(subheading)}</p>' if subheading else ""
-    return f'<section class="lane"><div><h2>{_text(title)}</h2>{subtitle}</div>{cards}</section>'
+def _group(title: str, intro: str, rows: list[dict], span: tuple, show_match: bool = False) -> str:
+    if not rows:
+        return ""
+    items = [_row(row, span, show_match) for row in rows]
+    rest = ""
+    if len(items) > SHOWN:
+        rest = f'<details data-fold><summary>Show the other {len(items) - SHOWN}</summary><ol class="repos">{"".join(items[SHOWN:])}</ol></details>'
+    return (f'<div class="group" data-group><h3>{_text(title)} <span class="muted">{len(rows)}</span></h3><p class="soft">{_text(intro)}</p>'
+            f'<ol class="repos">{"".join(items[:SHOWN])}</ol>{rest}</div>')
 
 
-def _table(labels: list[str], rows: list[list[str]], empty: str) -> str:
+def _table(labels: list[str], rows: list[list[str]], empty: str, tall: bool = False) -> str:
     if not rows:
         return f'<p class="soft">{_text(empty)}</p>'
     heads = "".join(f'<th scope="col">{_text(label)}</th>' for label in labels)
     cells = "".join(f'<tr>{"".join(f"<td>{cell}</td>" for cell in row)}</tr>' for row in rows)
-    return f'<div class="table-wrap"><table><thead><tr>{heads}</tr></thead><tbody>{cells}</tbody></table></div>'
+    return (f'<div class="table-wrap{" tall" if tall else ""}" tabindex="0" role="region" aria-label="{_text(labels[0])} table"><table><thead><tr>{heads}</tr></thead>'
+            f'<tbody>{cells}</tbody></table></div>')
 
 
-def _radar(radar: dict, score: dict, health: dict) -> str:
+def _scope(score: dict, repos: dict) -> str:
+    rows = charts.cohort(score)
+    drawing = charts.scope(score, lambda row: _href(row, cards=repos))
+    if not rows:
+        return f"<div>{drawing}</div>"
+    return (f'<div>{drawing}<div class="key"><span><i class="k sure"></i>Radar first</span><span><i class="k late"></i>Trending first</span>'
+            '<span><i class="k maybe"></i>Gap between two checks</span><span><i class="k hole"></i>Never flagged</span></div>'
+            '<div class="readout"><div id="scope-out" aria-live="polite"><strong>One spoke, one repository</strong><b>The ring is the moment Trending first showed it.</b>'
+            '<span>Inside the ring, the radar was first. Outside, it was late. Point at a spoke or use the arrows.</span></div>'
+            '<div class="steps"><button id="scope-prev" type="button" aria-label="Previous repository">←</button>'
+            '<button id="scope-next" type="button" aria-label="Next repository">→</button></div></div></div>')
+
+
+def _cohort_table(score: dict, repos: dict) -> str:
+    rows = []
+    for group, row in charts.cohort(score):
+        missed = group in ("missed", "unwatched")
+        rows.append([_repo_link(row, cards=repos), _text(charts.GROUP_LABELS[group].capitalize()),
+                     "—" if missed else _text(charts.verdict(row)),
+                     "—" if missed else _timestamp(row.get("issued_at")),
+                     _timestamp(row.get("ts") if missed else row.get("trending_finished_at"))])
+    return _table(["Repository", "Result", "Lead or lag", "Alert logged", "First seen on Trending"], rows, "", tall=True)
+
+
+def _map(alerts: list[dict]) -> str:
+    wide = charts.breakout_map(alerts, "wide")
+    if not wide:
+        return ""
+    counts = Counter(row["issued_at"][:10] for row in charts.map_points(alerts))
+    first, last = date.fromisoformat(min(counts)), date.fromisoformat(max(counts))
+    days = [(day, counts[day]) for day in ((first + timedelta(days=offset)).isoformat()  # quiet days stay visible
+                                           for offset in range((last - first).days + 1))]
+    tallest = max(count for _, count in days)
+    bars = "".join(f'<i style="height:{max(3, count / tallest * 100) if count else 0:.0f}%"{" class=sel" if index == len(days) - 1 else ""}></i>'
+                   for index, (_, count) in enumerate(days))
+    group = [row for row in alerts if row.get("burst")]
+    caution = ""
+    if group:
+        stars, gains = [row["stars"] for row in group], [row["gain_24h"] for row in group]
+        runs = len({row["issued_at"] for row in group})
+        caution = (f'<p><b>Do not trust the tight cluster.</b> {len(group):,} of the {len(alerts):,} alerts came from '
+                   f'{"one run" if runs == 1 else f"{runs} runs"} on {_day(group[0]["issued_at"])}, with {min(stars)}–{max(stars)} stars each and gains of '
+                   f'{min(gains):.0f}–{max(gains):.0f} a day. That looks coordinated, but the data does not prove it. They stay in every total, and they are not linked.</p>')
+    return ('<section class="viz" aria-labelledby="map-title"><h2 id="map-title">The radar’s rule, drawn with every alert</h2>'
+            '<p class="lede">Each dot is a repository at the moment it was flagged. Further right means it is normally busier. Higher means it gained more stars that day.</p>'
+            '<div class="bar"><fieldset class="seg"><legend class="sr-only">Colour the dots by</legend><label><input type="radio" name="view" id="by-day" checked>New that day</label>'
+            '<label><input type="radio" name="view" id="by-result">Was it early?</label></fieldset>'
+            f'<div class="key daily"><span><i class="k pt on"></i><span id="map-now">flagged {_day(days[-1][0])}</span></span><span><i class="k pt"></i>flagged earlier</span></div>'
+            '<div class="key result"><span><i class="k pt on"></i>radar first</span><span><i class="k pt by"></i>Trending first</span><span><i class="k pt close"></i>too close to call</span><span><i class="k pt"></i>not seen on Trending, or time unknown</span></div></div>'
+            f'<div id="map" data-src="map.json">{wide}{charts.breakout_map(alerts, "phone")}<div class="tip" id="map-tip" hidden></div></div>'
+            f'<div class="scrub"><button class="button" id="map-replay" type="button">Replay</button><div class="track"><div id="map-hist" aria-hidden="true">{bars}</div>'
+            f'<input id="map-day" type="range" min="0" max="{len(days) - 1}" value="{len(days) - 1}" aria-label="Show alerts up to this day" data-days="{_text(json.dumps(days))}"></div>'
+            f'<output id="map-when" for="map-day"><b>{_day(days[-1][0])}</b>{days[-1][1]:,} new, {len(charts.map_points(alerts)):,} total</output></div>'
+            '<div class="say"><p><b>How to read it.</b> The dashed line is the detector’s real rule. Only repositories on or above it are flagged, and distance above it is the strength of the breakout. '
+            f'Both axes are logarithmic, so big differences look smaller.</p>{caution}</div>'
+            '<details><summary>Alerts per day as a table</summary>'
+            + _table(["Day", "Alerts"], [[f'<a href="alerts/{day}.html">{_day(day)}</a>', f"{count:,}"] for day, count in days if count], "") + '</details></section>')
+
+
+def _radar(radar: dict, score: dict, health: dict, repos: dict) -> str:
     breaking, matches, excluded = radar["breaking"], radar["matched"], radar["excluded"]
-    early_count = sum(row["classification"] == "early" for row in score["alerts"])
-    stats = "".join([
-        _metric("Repositories watched", _number(health["watchlist"])),
-        _metric("Breaking out", _number(radar["breaking_count"])),
-        _metric("Early live alerts", _number(early_count)),
-        _metric("Growth-rule exclusions", _number(len(excluded))),
-    ])
-    empty = "No breakouts in the latest snapshot. A rise must hold before it appears here."
-    if (radar.get("history_hours") or 0) < 24:
-        empty = "Waiting for at least 24 hours of snapshot history."
-    lanes = _lane("Breaking out", breaking, empty, "Ranked by growth relative to each repository’s usual pace.")
+    highs = [row for row in breaking if not _recovering(row)]
+    lows = [row for row in breaking if _recovering(row)]
+    reached = charts.cohort(score)
+    ahead = sum(group == "early" for group, _ in reached)
+    lede = "Repo Radar flags repositories that gain stars much faster than they usually do. Then it checks itself against GitHub Trending."
+    if reached:
+        lede += (f' Since {_day(score["coverage_started_at"])}, <strong>{len(reached)}</strong> repositories have newly appeared there. '
+                 f'The radar was clearly ahead on <strong>{ahead}</strong>.')
+    fastest = max((row for row in highs if row.get("gain_24h")), key=lambda row: row["gain_24h"], default=None)
+    callout = ""
+    if fastest:
+        gain, over = _measured(fastest)
+        callout = f'<p class="callout">Fastest right now: {_repo_link(fastest)}, <strong>{gain}</strong> {over}.</p>'
+    snapshot = charts.short(health.get("snapshot_at"))
+    hero = (f'<section class="hero"><div><p class="eyebrow">{_number(health["watchlist"])} repositories watched<br>Snapshot {snapshot} UTC</p>'
+            f'<h1>What is taking off on GitHub, and did the radar see it first?</h1><p class="lede">{lede}</p>{callout}'
+            '<div class="buttons"><a class="button main" href="#rising">See what is rising</a><a class="button" href="scoreboard.html">Check the record</a></div></div>'
+            f'{_scope(score, repos)}</section>')
+    listing = '<section id="rising" aria-labelledby="rising-title"><h2 id="rising-title">Taking off now</h2>'
+    if breaking:
+        dates = [when for row in breaking + matches for when, _ in charts.series(row)]
+        span = (min(dates), max(dates)) if dates else (datetime.now(timezone.utc),) * 2
+        languages = sorted({row["language"] for row in breaking if row.get("language")}, key=str.casefold)
+        options = "".join(f"<option>{_text(language)}</option>" for language in languages)
+        listing += (f'<p class="lede">{radar["breaking_count"]} repositories are growing much faster than usual, strongest first. Blue is the latest measured window, '
+                    f'and the dashed line is the first alert. All charts run from {span[0]:%d %b} to {span[1]:%d %b}, each on its own star scale.</p>'
+                    '<form id="filter" role="search"><label>Find a repository<input type="search" autocomplete="off" placeholder="name or description"></label>'
+                    f'<label>Language<select><option value="">All languages</option>{options}</select></label><output aria-live="polite"></output></form>'
+                    + _group("At their highest point", "More stars now than at any earlier reading shown.", highs, span)
+                    + _group("Climbing back after a drop", "Gaining fast again, but still below an earlier count. The data does not say why the stars fell.", lows, span))
+    else:
+        empty = "No breakouts in the latest snapshot. A rise must hold before it appears here."
+        if (radar.get("history_hours") or 0) < 24:
+            empty = "Waiting for at least 24 hours of snapshot history."
+        listing += f'<p class="lede">{empty}</p>'
+        span = (datetime.now(timezone.utc),) * 2
     if radar["has_profile"]:
         if radar.get("for_you_mode") == "ai":
-            lanes += _lane("For you", matches, "No judged candidate fits the interests profile well enough.",
-                           f"Ranked by AI-estimated fit with the interests profile, not yet checked against the "
-                           f"owner’s own ratings. {radar['judged_count']} of {radar['eligible_count']} candidates judged.",
-                           show_match=True)
+            why = (f"Ranked by AI-estimated fit with the interests profile, not yet checked against the owner’s own ratings. "
+                   f"{radar['judged_count']} of {radar['eligible_count']} candidates judged.")
+            nothing = "No judged candidate fits the interests profile well enough."
         else:
-            lanes += _lane("For you", matches, "No current candidates match the profile keywords.",
-                           "Keyword matches from the editable interests profile. "
-                           + ("AI ranking starts once a model key is set." if radar.get("judge_stopped") == "no_key"
-                              else "No current AI judgements."),
-                           show_match=True)
-    exclusions = _table(["Repository", "Reason"], [[_repo_link(row), _text(row["excluded_reason"])] for row in excluded],
-                        "No identical same-name growth clusters in the current candidates.")
-    xrays = "".join(f'<li><a href="xray/{_text(key)}.html">{_text(name)}</a></li>'
-                    for name, key in sorted(radar["xrays"].items()))
-    xray = f'<section class="panel section"><h2>Code X-rays</h2><ul>{xrays}</ul></section>' if xrays else ""
-    return (_hero("Open source that’s taking off", "<p>Follow repositories whose GitHub stars are rising faster than usual.</p>")
-            + f'<section class="stats" aria-label="Radar summary">{stats}</section><div class="lanes">{lanes}</div>'
-            + f'<section class="panel section"><h2>Excluded by growth heuristics</h2>{exclusions}</section>{xray}')
+            why = ("Keyword matches from the owner’s interests profile. Growing, but not necessarily breaking out. "
+                   + ("AI ranking starts once a model key is set." if radar.get("judge_stopped") == "no_key" else "No current AI judgements."))
+            nothing = "No current candidates match the profile keywords."
+        title = "Close to the owner’s interests"
+        listing += (_group(title, why, matches, span, show_match=True)
+                    or f'<div class="group"><h3>{title}</h3><p class="soft">{why} {nothing}</p></div>')
+    if excluded:
+        listing += ('<details><summary>Excluded by growth heuristics</summary>'
+                    + _table(["Repository", "Reason"], [[_repo_link(row), _text(row["excluded_reason"])] for row in excluded], "") + "</details>")
+    listing += "</section>"
+    xrays = "".join(f'<li><a href="xray/{_text(key)}.html">{_text(name)}</a></li>' for name, key in sorted(radar["xrays"].items()))
+    xray = (f'<section class="prose"><h2>Code X-rays</h2><p class="lede">Which files import which, read by a parser and linked to the source.</p><ul>{xrays}</ul></section>'
+            if xrays else "")
+    return hero + listing + _map(score["alerts"]) + xray
 
 
 def _repo(row: dict) -> str:
     name = row["name"]
-    github = _github_url(name)
-    stats = "".join([
-        _metric("Stars", _number(row["stars"])), _metric("Stars gained per 24 h", _number(row.get("gain_24h"))),
-        _metric("Usual pace multiplier", _number(row.get("acceleration"), 1) + "×"),
-        _metric("Forks", _number(row.get("forks"))),
-    ])
-    xray = f' · <a href="../xray/{_text(row["xray"])}.html">Open code X-ray</a>' if row.get("xray") else ""
-    link = f'<p><a href="{_text(github)}">View on GitHub</a>{xray}</p>'
+    gain, over = _measured(row)
     notes = []
     if (row.get("fork_ratio") or 0) >= .3:
         notes.append(f'Forks are {row["fork_ratio"]:.0%} of the star count.')
     if row.get("excluded_reason"):
         notes.append(row["excluded_reason"])
-    facts = [["Stage", _text(row.get("stage") or "—")], ["Language", _text(row.get("language") or "—")],
-             ["Baseline", _text(row.get("baseline_source") or "—")], ["First alert", _timestamp(row.get("first_flagged_at"))],
-             ["First observed on Trending", _timestamp(row.get("trending_first_seen"))]]
-    series = row.get("series", [])
-    dates = ""
-    if len(series) >= 2:
-        dates = f'<div class="row spread soft">{_timestamp(series[0][0])}{_timestamp(series[-1][0])}</div>'
     judge = row.get("judge")
+    facts = [["Stage", _text(row.get("stage") or "—")], ["Forks", _number(row.get("forks"))],
+             ["Stars per 24 h", _number(row.get("gain_24h"))], ["Baseline per day", f'{_number(row.get("baseline"), 1)} ({_text(row.get("baseline_source") or "unknown")})'],
+             ["Radar score", _number(row.get("acceleration"), 1)], ["First alert", _timestamp(row.get("first_flagged_at"))],
+             ["First observed on Trending", _timestamp(row.get("trending_first_seen"))]]
     if judge:
         facts += [["AI summary", _text(judge["summary"])], ["AI substance", _text(judge["substance"])],
                   ["AI category", _text(judge["category"])],
@@ -548,11 +647,48 @@ def _repo(row: dict) -> str:
             facts.append(["AI on what is new", _text(judge["novelty"])])
         if judge.get("injection_suspected"):
             notes.append("The repository text contains possible instruction-like text. Treat the AI fields with care.")
-    return (_hero(name, f'<p>{_text(row.get("description") or "No description provided.")}</p>{link}')
-            + f'<section class="stats" aria-label="Growth summary">{stats}</section><div class="details">'
-            + f'<section class="panel"><h2>Star history</h2>{_chart(row, large=True)}{dates}</section>'
-            + f'<section class="panel"><h2>What the radar recorded</h2>{_table(["Signal", "Value"], facts, "")}'
-            + "".join(f'<p class="soft">{_text(note)}</p>' for note in notes) + "</section></div>")
+    xray = f'<a class="button" href="../xray/{_text(row["xray"])}.html">Open code X-ray</a>' if row.get("xray") else ""
+    points = charts.series(row)
+    readings = _table(["Observed", "Stars"], [[_timestamp(store.iso(when)), f"{stars:,}"] for when, stars in reversed(points)], "No observations.", tall=True)
+    return ('<section><p class="crumb"><a href="../index.html">← All breakouts</a></p>'
+            f'<p class="eyebrow">{_text(row.get("language") or "Language unspecified")}</p><h1>{_text(name)}</h1><p class="lede">{_text(row.get("description") or "No description provided.")}</p>'
+            f'<div class="buttons"><a class="button main" href="{_text(_github_url(name))}">View on GitHub</a>{xray}</div>'
+            f'<div class="facts">{_fact(gain, over)}{_fact(_number(row["stars"]), "stars now")}'
+            f'{_fact(_number(row.get("baseline")), "stars a day, its usual pace")}</div></section>'
+            f'<section><h2>Stars against the usual pace</h2><p class="lede">The shaded gap is what the radar reacts to: actual stars compared with where the usual pace would have led.</p>{charts.history(row)}'
+            f'<details><summary>All {len(points)} readings</summary>{readings}</details></section>'
+            f'<section><h2>What the radar recorded</h2>{_table(["Signal", "Value"], facts, "")}'
+            '<p class="soft">The radar score is the daily gain divided by the baseline plus five. A falling baseline counts as zero. '
+            '<a href="../how.html">How it works</a></p>' + "".join(f'<p class="soft">{_text(note)}</p>' for note in notes) + "</section>")
+
+
+def _alert_rows(alerts: list[dict], repos: dict, path: str = "repos/") -> list[list[str]]:
+    return [[_repo_link(row, path, repos), _timestamp(row.get("issued_at")), CLASS_LABELS[row["classification"]],
+             f'{_number(row.get("gain_24h"))} a day', _text(_usual(row)), f'{_number(row.get("stars"))} / {_number(row.get("current_stars"))}']
+            for row in alerts]
+
+
+ALERT_LABELS = ["Repository", "Alert logged", "Result", "Gain", "Before", "Stars then / now"]
+
+
+def _alert_day(day: str, alerts: list[dict], repos: dict, days: list[str]) -> str:
+    ordinary = [row for row in alerts if not row.get("burst")]
+    group = [row for row in alerts if row.get("burst")]
+    at = days.index(day)
+    around = [f'<a class="button" href="{other}.html">{_day(other) + " →" if arrow == "→" else "← " + _day(other)}</a>' for other, arrow in
+              ((days[at - 1] if at else None, "←"), (days[at + 1] if at + 1 < len(days) else None, "→")) if other]
+    suspicious = ""
+    more = f" {len(group):,} of them are look-alikes, listed separately at the end." if group else ""
+    if group:
+        names = "".join(f"<tr><td>{_text(row.get('name'))}</td><td>{_number(row.get('stars'))}</td><td>{_number(row.get('gain_24h'))}</td><td>{_number(row.get('current_stars'))}</td></tr>" for row in group)
+        suspicious = (f'<section><h2>{len(group):,} look-alikes from one run</h2><p class="lede">These repositories had nearly the same star count and nearly the same gain at the same moment. '
+                      'That looks coordinated, but the data does not prove it. They count in every total. Their names are listed without links, because they may not be safe to visit.</p>'
+                      '<details><summary>Show the names</summary><div class="table-wrap tall" tabindex="0" role="region" aria-label="Look-alike repositories"><table><thead><tr><th scope="col">Repository</th>'
+                      f'<th scope="col">Stars then</th><th scope="col">Gain a day</th><th scope="col">Stars now</th></tr></thead><tbody>{names}</tbody></table></div></details></section>')
+    return (_head(f"Alerts on {_day(day)}", f'<p class="lede">{len(alerts):,} alerts were logged. “Not seen on Trending” does not mean the alert was wrong.{more}</p>'
+                  f'<div class="buttons">{"".join(around)}</div>'
+                  + _table(ALERT_LABELS, _alert_rows(ordinary, repos, "../repos/"), "Every alert this day belongs to the group below."),
+                  '<a href="../scoreboard.html">← Scoreboard</a>') + "</section>" + suspicious)
 
 
 def _score(score: dict, repos: dict) -> str:
@@ -560,60 +696,62 @@ def _score(score: dict, repos: dict) -> str:
     counts = Counter(row["classification"] for row in alerts)
     outcomes = Counter(row["outcome_14d"] for row in alerts)
     early = [row for row in alerts if row["classification"] == "early"]
-    lead = "No early alerts"
-    lead_detail = "A median range appears after five early alerts."
+    reached = Counter(group for group, _ in charts.cohort(score))
+    total = sum(reached.values())
+    lead, lead_detail = "No early alerts", "A median range appears after five early alerts."
     if len(early) >= 5:
-        lower = median(row["lead_hours_min"] for row in early)
-        upper = median(row["lead_hours_max"] for row in early)
-        lead = f"{lower:.1f}–{upper:.1f} h"
-        lead_detail = f"Median range across {len(early)} early alerts."
+        lead = f"{median(row['lead_hours_min'] for row in early):.1f}–{median(row['lead_hours_max'] for row in early):.1f} h"
+        lead_detail = f"median head start, counting only the {len(early)} early alerts"
     elif early:
-        lead = f"{len(early)} early"
-        lead_detail = "See individual time ranges below."
-    stats = "".join([
-        _metric("Trending repos watched beforehand", f"{score['coverage_watched']:,} of {score['coverage_total']:,}",
-                "From the first completed established-repo sweep, excluding that run."),
-        _metric("Live alerts", _number(len(alerts)), f"{counts['early']} early · {counts['ambiguous']} ambiguous · {counts['late']} late"),
-        _metric("Lead time", lead, lead_detail),
-        _metric("Seen within 14 days", f"{outcomes['observed']} of {outcomes['observed'] + outcomes['not_observed']}",
-                f"{outcomes['pending']} pending · {outcomes['unknown']} unknown · {outcomes['already_seen']} seen before alert"),
+        lead, lead_detail = f"{len(early)} early", "See the individual time ranges below."
+    intro = '<p class="lede">Live alerts compared with what GitHub Trending showed.</p>'
+    if total:
+        intro = (f'<p class="lede">Sometimes, so far. Since {_day(score["coverage_started_at"])}, <strong>{total}</strong> repositories have newly reached Trending. '
+                 f'The radar flagged <strong>{reached["early"]}</strong> first, <strong>{reached["late"]}</strong> too late, and {reached["ambiguous"]} too close to call. '
+                 f'It never flagged <strong>{reached["missed"] + reached["unwatched"]}</strong>.</p>')
+    finished = outcomes["observed"] + outcomes["not_observed"]
+    facts = "".join([
+        _fact(f"{reached['early']} of {total}" if total else "None yet", "new Trending repositories where the radar was clearly first"),
+        _fact(lead, lead_detail),
+        _fact(f"{outcomes['observed']} of {finished}", f"alerts reached Trending within 14 days, among those old enough to judge. {outcomes['pending']:,} are still pending."),
+        _fact(f"{score['coverage_watched']:,} of {score['coverage_total']:,}", "Trending repositories were already being watched"),
     ])
-    rows = []
+    days = defaultdict(list)
     for row in alerts:
-        outcome = CLASS_LABELS[row["classification"]]
-        if row["classification"] == "early":
-            outcome += f" · {row['lead_hours_min']:.1f}–{row['lead_hours_max']:.1f} h"
-        timing = _timestamp(row.get("last_absent_at")) + " / " + _timestamp(row.get("trending_finished_at"))
-        if row.get("trending_seen") and not row.get("trending_finished_at"):
-            timing = "Historical sighting · " + _timestamp(row["trending_seen"])
-        rows.append([_repo_link(row, cards=repos), _timestamp(row.get("issued_at")), _text(outcome), timing,
-                     _text(row.get("baseline_source") or "—"),
-                     f"{_number(row.get('stars'))} / {_number(row.get('current_stars'))}",
-                     _text(row.get("excluded_reason") or "—")])
-    live = _table(["Repository", "Alert logged", "Class", "Last absent / first seen¹", "Baseline",
-                   "Stars then / now", "Current exclusion"], rows, "The detector has yet to log a live alert.")
+        days[row["issued_at"][:10]].append(row)
+    seen = [row for row in alerts if row["classification"] != "pending"]
     missing_rows = [[_repo_link(row, cards=repos), _timestamp(row.get("ts")),
                      "Watched. No live alert was logged." if row["watched_before"] else "Joined the watchlist during or after the sighting."]
                     for row in score["misses"]]
-    missing = _table(["Repository", "Collector run", "Watchlist status"], missing_rows, "No misses in the current coverage cohort.")
-    replay_rows = [[_repo_link(row, cards=repos), _timestamp(row.get("signal_at")),
-                    _number(row.get("gain_24h")), _number(row.get("acceleration"), 1) + "×"]
+    replay_rows = [[_repo_link(row, cards=repos), _timestamp(row.get("signal_at")), _number(row.get("gain_24h")), _number(row.get("acceleration"), 1)]
                    for row in score["replays"]]
-    replay = _table(["Repository", "Replayed signal", "Stars / 24 h", "Usual pace multiplier"], replay_rows,
-                    "No historical replay has been saved.")
     groups = Counter((row.get("baseline_source") or "Unknown", row["classification"]) for row in alerts)
     baseline_names = sorted({key[0] for key in groups})
     baselines = _table(["Baseline", *CLASS_LABELS.values()],
                        [[_text(name), *[_number(groups[name, key]) for key in CLASS_LABELS]] for name in baseline_names],
                        "Baseline counts appear with the first live alert.")
-    start = _timestamp(score.get("live_started_at"))
-    return (_hero("Does the radar beat GitHub Trending?", "<p>Live detector alerts compared with observations from GitHub Trending.</p>")
-            + f'<section class="stats" aria-label="Scoreboard summary">{stats}</section>'
-            + f'<div class="stack"><section class="panel"><h2>Live alerts</h2><p class="soft">Live detection started {start}.</p>{live}'
-            + '<p class="soft">¹ Poll bounds use the start of the previous complete fetch and the finish of the first positive fetch. The alert time is when the detector logged it. The exact Trending time and the time readers first saw the alert are unknown.</p></section>'
-            + f'<section class="panel"><h2>Results by growth baseline</h2>{baselines}</section>'
-            + f'<section class="panel"><h2>Trending repos without a live alert</h2>{missing}</section>'
-            + f'<section class="panel"><h2>Historical replay</h2><p class="soft">{score["replay_count"]:,} flags computed from older snapshots. The examples below are excluded from the live scoreboard.</p>{replay}</section></div>')
+    cohort_details = f'<details><summary>All {total} repositories in the radar picture</summary>{_cohort_table(score, repos)}</details>' if total else ""
+    field_section = ""
+    if alerts:
+        burst = sum(bool(row.get("burst")) for row in alerts)
+        key = "".join(f'<span><i class="k cell {kind}"></i>{label}</span>' for kind, label in
+                      [("early", "radar first"), ("amb", "too close"), ("late", "Trending first"), ("", "not seen on Trending")]
+                      + ([("burst", "look-alikes from one run")] if burst else []))
+        field_section = (f'<section><h2>All {len(alerts):,} alerts</h2><p class="lede">One mark for each alert since {_day(score["live_started_at"] or min(days))}. '
+                         f'{counts["pending"]:,} have not been seen on Trending. That does not make them wrong, but it shows how selective Trending is and how noisy stars are. Open a day to see its alerts.</p>'
+                         + charts.field(alerts, lambda day: f'<a href="alerts/{day}.html">{_day(day)}</a>') + f'<div class="key">{key}</div></section>')
+    return (_head("Does the radar beat GitHub Trending?", intro + f'<div class="facts">{facts}</div>{cohort_details}</section>')
+            + '<section><h2>How far ahead, or behind?</h2><p class="lede">Each bar runs from the last Trending check without the repository to the first check with it. '
+              'The true moment is somewhere inside, so a longer bar means less certainty, not a bigger win.</p>'
+            + charts.intervals(alerts, lambda row: _repo_link(row, cards=repos))
+            + '<p class="soft">Times are measured from when the detector logged the alert. When readers first saw it is not known.</p>'
+            + (f'<details><summary>The {len(seen)} alerts with a Trending sighting, as a table</summary>{_table(ALERT_LABELS, _alert_rows(seen, repos), "")}</details>' if seen else "")
+            + f'</section>{field_section}'
+            + f'<section><h2>What the radar missed</h2><p class="lede">Repositories that reached Trending without a live alert.</p>'
+            + _table(["Repository", "Collector run", "Why"], missing_rows, "No misses in the current coverage cohort.", tall=True) + "</section>"
+            + f'<section><h2>More detail</h2><details><summary>Results by growth baseline</summary>{baselines}</details>'
+            + f'<details{"" if replay_rows else " open"}><summary>Historical replay</summary><p class="soft">{score["replay_count"]:,} flags computed from older snapshots with an earlier detector. They never count in the live record.</p>'
+            + _table(["Repository", "Replayed signal", "Stars / 24 h", "Radar score"], replay_rows, "No historical replay has been saved.") + "</details></section>")
 
 
 def _source_link(root: str, commit: str, path: str, line: int | None = None) -> str:
@@ -632,9 +770,9 @@ def _xray(graph: dict) -> str:
     edges = graph.get("edges", [])
     unresolved = graph.get("unresolved", [])
     found = graph.get("limits", {})
-    stats = "".join([_metric("Files parsed", _number(found.get("files_parsed", len(files)))),
-                     _metric("Internal connections", _number(len(edges))),
-                     _metric("Unresolved imports", _number(len(unresolved)))])
+    facts = "".join([_fact(_number(found.get("files_parsed", len(files))), "files parsed"),
+                     _fact(_number(len(edges)), "internal connections"),
+                     _fact(_number(len(unresolved)), "unresolved imports")])
     edge_rows = []
     for edge in edges:
         names = []
@@ -655,30 +793,41 @@ def _xray(graph: dict) -> str:
                         _text(item.get("why"))] for item in unresolved]
     gaps = _table(["File", "Import", "Reason"], unresolved_rows, "All encountered imports were accounted for.")
     limitation = '<p class="soft">Parsing stopped at a configured limit.</p>' if found.get("truncated") else ""
-    return (_hero(f"Code X-ray · {repo}", f'<p>Parser-verified facts from commit <a href="{_text(url)}/commit/{commit}"><code>{commit[:12]}</code></a>.</p>')
-            + f'<section class="stats" aria-label="X-ray summary">{stats}</section><div class="stack">'
-            + f'<section class="panel"><h2>How files connect</h2>{imports}</section>'
-            + f'<section class="panel"><h2>Files and definitions</h2>{limitation}{inventory}</section>'
-            + f'<details class="panel"><summary>Unresolved imports ({len(unresolved):,})</summary>{gaps}</details></div>')
+    return (_head(f"Code X-ray · {repo}", f'<p class="lede">Parser-verified facts from commit <a href="{_text(url)}/commit/{commit}"><code>{commit[:12]}</code></a>.</p>'
+                  f'<div class="facts">{facts}</div></section>')
+            + f'<section><h2>How files connect</h2>{imports}</section>'
+            + f'<section><h2>Files and definitions</h2>{limitation}{inventory}</section>'
+            + f'<section><details><summary>Unresolved imports ({len(unresolved):,})</summary>{gaps}</details></section>')
 
 
 def _how() -> str:
-    return (_hero("How Repo Radar works", "<p>From star snapshots to a checkable alert.</p>") + """
-<section class="panel"><h2>From collection to evidence</h2><ol>
-<li>Collect GitHub star counts and poll Trending.</li>
-<li>Estimate the 24-hour pace from snapshots near that window and compare it with the repository’s baseline.</li>
-<li>Log an alert once growth clears the threshold and holds over multiple observations.</li>
-<li>Compare the alert log with the Trending polls. Gaps between polls limit how precisely a lead can be measured.</li>
-</ol><p>The dashboard publishes recent candidates. The optional profile ranks candidates by matching terms in their names, descriptions and languages.</p>
-<p>Code X-rays use static Python parsing at a pinned commit. The file and import tables link back to source.</p></section>""")
+    return (_head("How Repo Radar works", '<p class="lede">From star counts to an alert that anyone can check.</p>'
+                  '<ol class="flow"><li><h3>Collect</h3>Read GitHub star counts and check the Trending page several times a day.</li>'
+                  '<li><h3>Compare</h3>Estimate each repository’s 24-hour gain and compare it with its own usual pace.</li>'
+                  f'<li><h3>Alert</h3>Log an alert once the gain clears the rule and holds for at least {config.BREAKOUT_HOLD_HOURS} hours.</li>'
+                  '<li><h3>Check</h3>Compare every alert with Trending and publish the misses as well as the wins.</li></ol></section>')
+            + f"""<section class="prose"><h2>The rule</h2>
+<p><code>score = stars gained in 24 h ÷ (usual stars a day + {config.BASELINE_K})</code></p>
+<p>A repository is flagged when it gains at least {config.MIN_GAIN_24H} stars a day and scores {config.ACCELERATION_THRESHOLD:g} or more. The added {config.BASELINE_K} stops tiny repositories from scoring high on a handful of stars. If a repository was losing stars, its usual pace counts as zero.</p>
+<p>The score is only used for ranking. The pages show the real gain beside the real usual pace, because “44 times its usual pace” means nothing for a repository that was losing stars.</p></section>
+<section class="prose"><h2>What “ahead” means</h2>
+<p>Trending is checked every few hours, so nobody knows the exact minute a repository appeared there. The radar only counts as ahead if its alert came before the last check that did not show the repository. Lead times are therefore ranges.</p>
+<p>Being ahead does not prove that the radar predicted anything. It shows that the growth was visible in the star counts first.</p></section>
+<section class="prose"><h2>Known limits</h2><ul>
+<li>Stars can be bought or coordinated. When at least {config.BURST_MIN_ALERTS} alerts in one run have nearly the same stars and gain, they are grouped, labelled and not linked. They still count in every total.</li>
+<li>The growth rule sees only stars. It does not know whether a repository is useful, original or safe.</li>
+<li>Gaps between collections widen the measured windows and the lead-time ranges.</li>
+<li>Code X-rays use static Python parsing at a pinned commit. The file and import tables link back to the source.</li></ul></section>""")
 
 
 def render_site(site_data: Path, out: Path) -> None:
-    """Render HTML and CSS from site data using only relative internal links."""
+    """Render HTML and assets from site data using only relative internal links."""
     radar = _read(site_data / "radar.json")
     score = _read(site_data / "scoreboard.json")
     health = _read(site_data / "health.json")
-    _write(out / "radar.css", STYLE)
+    for name in ("radar.css", "radar.js", "theme.js"):
+        _write(out / name, (WEB / name).read_text(encoding="utf-8"))
+    _json(out / "map.json", charts.map_data(score["alerts"]))
     repos = {}
     for key in radar["repo_keys"]:
         if not FILE_KEY.fullmatch(key):
@@ -691,7 +840,13 @@ def render_site(site_data: Path, out: Path) -> None:
         if FILE_KEY.fullmatch(key):
             graph = _read(site_data / "xray" / f"{key}.json")
             _write(out / "xray" / f"{key}.html", _shell(f'X-ray · {graph["repo"]}', _xray(graph), health, "../"))
-    pages = [("index.html", "Radar", _radar(radar, score, health)),
+    days = defaultdict(list)
+    for row in score["alerts"]:
+        days[row["issued_at"][:10]].append(row)
+    ordered = sorted(days)
+    for day in ordered:
+        _write(out / "alerts" / f"{day}.html", _shell(f"Alerts on {_day(day)}", _alert_day(day, days[day], repos, ordered), health, "../"))
+    pages = [("index.html", "Radar", _radar(radar, score, health, repos)),
              ("scoreboard.html", "Scoreboard", _score(score, repos)), ("how.html", "How it works", _how())]
     for path, title, body in pages:
         _write(out / path, _shell(title, body, health, active=path))
