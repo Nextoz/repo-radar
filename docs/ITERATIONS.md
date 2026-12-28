@@ -221,3 +221,9 @@ strongest ideas:
 The site is still static Python output without dependencies. JavaScript adds
 hovering, filtering and the day slider; the charts and tables work without it.
 The detector and the stored data are unchanged.
+
+A second review before the public showcase (three GPT-6.3-Astra runs, Claude
+Opus 5.6, Claude Sonnet 5.6) recomputed every headline number and found them
+correct. It led to fewer outside links, a clearer 14-day result, alert markers
+that no longer vanish when an alert is newer than the last reading, one clock
+for Trending times, an explanation of blind days, and link-preview tags.

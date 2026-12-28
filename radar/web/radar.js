@@ -50,8 +50,8 @@ function scope() {
     });
     show(best);
   }
-  svg.addEventListener("pointermove", aim);
-  svg.addEventListener("pointerdown", aim);
+  svg.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") aim(event); });
+  svg.addEventListener("click", aim); // a completed tap, so scrolling past never selects
   $("#scope-prev").addEventListener("click", () => show(current < 0 ? -1 : current - 1));
   $("#scope-next").addEventListener("click", () => show(current + 1));
 }
@@ -143,6 +143,7 @@ function filters() {
       row.hidden = !match;
       if (match) found.add(row.dataset.find);
     }
+    document.body.classList.toggle("filtering", active);
     folds.forEach((fold, index) => { fold.open = active || wasOpen[index]; });
     for (const group of $$("[data-group]")) group.hidden = active && !$("[data-find]:not([hidden])", group);
     count.textContent = active ? `${found.size.toLocaleString("en")} of ${total.toLocaleString("en")} match` : "";

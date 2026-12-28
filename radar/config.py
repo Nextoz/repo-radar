@@ -20,6 +20,9 @@ CANDIDATE_LIMIT = 300
 BURST_MIN_ALERTS = 100
 BURST_STAR_SPREAD = 0.15
 BURST_GAIN_SPREAD = 0.25
+# Repositories created minutes apart with nearly the same stars are listed without links.
+TWIN_MIN_REPOS = 3
+TWIN_CREATED_MINUTES = 10
 LIFETIME_BASELINE_MAX_DAYS = 30  # older repos need 72 h of own history for a baseline
 
 # AI judge (WP5). Prices are USD per million tokens from the model's price list.

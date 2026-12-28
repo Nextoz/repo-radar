@@ -61,8 +61,9 @@ class SiteTests(unittest.TestCase):
         group = [{"issued_at": "2026-12-24T17:27:52Z", "id": f"n{index}", "name": f"owner{index}/tool",
                   "stars": 320 + index % 9, "gain_24h": 110 + index % 7, "baseline": 7, "classification": "pending"}
                  for index in range(config.BURST_MIN_ALERTS)]
-        other = group[0] | {"id": "other", "name": "real/project", "stars": 5000, "gain_24h": 400}
-        alerts = [*group, other]
+        other = group[0] | {"id": "other", "name": "real/project", "stars": 5000, "gain_24h": 400, "classification": "late"}
+        unknown = other | {"id": "unknown", "name": "free/download", "classification": "pending"}
+        alerts = [*group, other, unknown]
         site._mark_bursts(alerts)
         self.assertEqual(sum(bool(row.get("burst")) for row in alerts), config.BURST_MIN_ALERTS)
         self.assertNotIn("burst", other)
@@ -71,12 +72,38 @@ class SiteTests(unittest.TestCase):
         self.assertIn("owner3/tool", page)
         self.assertNotIn("github.com/owner3/tool", page)
         self.assertIn("github.com/real/project", page)
+        self.assertIn("free/download", page)
+        self.assertNotIn("github.com/free/download", page)
 
     def test_a_group_below_the_limit_is_not_labelled(self):
         alerts = [{"issued_at": "2026-12-24T17:27:52Z", "stars": 320, "gain_24h": 110}
                   for _ in range(config.BURST_MIN_ALERTS - 1)]
         site._mark_bursts(alerts)
         self.assertFalse(any(row.get("burst") for row in alerts))
+
+    def test_repositories_created_together_with_equal_stars_lose_their_links(self):
+        rows = [{"id": str(index), "name": f"copy{index}/tool", "created_at": f"2026-12-26T20:2{index}:00Z", "stars": 205 + index}
+                for index in range(config.TWIN_MIN_REPOS)]
+        other = {"id": "x", "name": "real/project", "created_at": "2026-12-26T20:21:00Z", "stars": 900}
+        site._mark_twins([*rows, other])
+        self.assertTrue(all(row.get("twin") for row in rows))
+        self.assertNotIn("twin", other)
+        self.assertEqual(site._repo_link(rows[0]), "copy0/tool")
+        self.assertIn("github.com/real/project", site._repo_link(other))
+        site._mark_twins(pair := [dict(row, twin=False) for row in rows[:2]])
+        self.assertFalse(any(row["twin"] for row in pair))
+
+    def test_fourteen_day_result_names_the_alerts_it_covers(self):
+        old = {"issued_at": "2026-12-09T10:00:00Z", "outcome_14d": "not_observed", "classification": "pending"}
+        new = {"issued_at": "2026-12-25T10:00:00Z", "outcome_14d": "pending", "classification": "early"}
+        words = site._mature([old, new, new | {"classification": "late"}])
+        self.assertIn("alerts from 9 Dec reached Trending", words)
+        self.assertIn("The 2 newer alerts are not judged yet, but 1 of them", words)
+
+    def test_chart_reaches_an_alert_logged_after_the_last_reading(self):
+        row = {"series": [["2026-12-27T17:00:00Z", 100], ["2026-12-28T17:44:00Z", 400]], "window_hours": 24,
+               "baseline": 5, "first_flagged_at": "2026-12-28T17:55:00Z"}
+        self.assertIn("Radar alert", charts.history(row))
 
     def test_usual_pace_is_worded_without_a_multiple(self):
         for pace, words in ((-51, "was losing 51 a day"), (0, "was flat before"), (77.4, "usually 77 a day"),
