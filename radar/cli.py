@@ -35,7 +35,7 @@ def cmd_judge(args: argparse.Namespace) -> int:
     from . import judge
 
     try:
-        summary = judge.run(args.data, args.profile, run_id=args.run)
+        summary = judge.run(args.data, args.profile, run_id=args.run_id)
     except (OSError, ValueError) as error:
         print(f"judge: {error}", file=sys.stderr)
         return 1
@@ -47,11 +47,11 @@ def cmd_judge_allowance(args: argparse.Namespace) -> int:
     from .ai import budget
 
     try:
-        amount = budget.grant(args.data, args.run, datetime.now(timezone.utc))
+        amount = budget.grant(args.data, args.run_id, datetime.now(timezone.utc))
     except (OSError, ValueError) as error:
         print(f"judge-allowance: {error}", file=sys.stderr)
         return 1
-    print(f"judge-allowance: ${amount:.4f} granted to run {args.run}")
+    print(f"judge-allowance: ${amount:.4f} granted to run {args.run_id}")
     return 0
 
 
@@ -145,12 +145,12 @@ def main(argv: list[str] | None = None) -> int:
     judging = commands.add_parser("judge", help="ask the model what each candidate is and how it fits")
     judging.add_argument("--data", type=Path, required=True)
     judging.add_argument("--profile", type=Path)
-    judging.add_argument("--run", help="Actions run whose granted allowance limits spending")
+    judging.add_argument("--run", dest="run_id", help="Actions run whose granted allowance limits spending")
     judging.set_defaults(run=cmd_judge)
 
     allowance = commands.add_parser("judge-allowance", help="grant one judge run part of today's AI budget")
     allowance.add_argument("--data", type=Path, required=True)
-    allowance.add_argument("--run", required=True)
+    allowance.add_argument("--run", dest="run_id", required=True)
     allowance.set_defaults(run=cmd_judge_allowance)
 
     build = commands.add_parser("build-data", help="prepare the public dashboard data")

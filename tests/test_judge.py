@@ -5,13 +5,14 @@ captures; the poisoned README is a deliberately written attack sample.
 """
 
 import json
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from radar import config, detect, judge, site, store
+from radar import cli, config, detect, judge, site, store
 from radar.ai import budget, client
 from tests.test_detect import CAPTURE, ISSUED
 
@@ -80,6 +81,16 @@ class JudgeTests(unittest.TestCase):
         self.judge(model, environ={})
         runs = list(store.read_jsonl(self.data / "judge" / "runs.jsonl"))
         self.assertEqual([row["stopped"] for row in runs], ["no_key"])
+
+    def test_the_run_option_reaches_both_judge_commands(self):
+        # The workflow calls both commands with --run, which once replaced the command's own function.
+        option = ["--data", str(self.data), "--run", "123-1"]
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+            self.assertEqual(cli.main(["judge-allowance", *option]), 0)
+            self.assertEqual(cli.main(["judge", *option, "--profile", str(self.profile)]), 0)
+        for path in (budget.ALLOWANCES, budget.RUNS):
+            self.assertEqual([row["run"] for row in store.read_jsonl(self.data / path)], ["123-1"])
 
     def test_breakouts_are_judged_first_and_an_unchanged_repo_is_never_asked_twice(self):
         # The detector's first live run sets no breakout, so mark the slowest candidate as one.
