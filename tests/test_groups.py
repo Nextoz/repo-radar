@@ -84,6 +84,15 @@ class PipelineTests(unittest.TestCase):
         detect.run(self.data)
         self.assertEqual(GROUP & self.latest(), {seen})
 
+    def test_a_grouped_repo_that_people_start_forking_becomes_a_candidate_again(self):
+        used = CAPTURE["group"][0]
+        rows = [dict(row, forks=30) if row["id"] == used else row for row in CAPTURE["snapshots"][-1]["rows"]]
+        store.write_snapshot(self.data, store.snapshot_time(Path(CAPTURE["snapshots"][-1]["path"])), rows)
+        (self.data / "detect" / "state.json").unlink()
+        detect.run(self.data)
+        self.assertIn(used, groups.load(self.data))
+        self.assertEqual(GROUP & self.latest(), {used})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,12 +17,16 @@ from . import config, store
 GROUPS = Path("detect") / "groups.jsonl"
 
 
+def hardly_forked(stars: int, forks: int) -> bool:
+    return forks <= stars * config.GROUP_MAX_FORK_RATIO
+
+
 def find(snapshot: dict[str, tuple[int, int]], registry: dict[str, dict]) -> dict[str, str]:
     """Map repo id to group label for every repository in a coordinated-looking group."""
     peers = defaultdict(list)
     for repo_id, (stars, forks) in snapshot.items():
         row = registry.get(repo_id)
-        if stars >= config.GROUP_MIN_STARS and forks <= stars * config.GROUP_MAX_FORK_RATIO and row and row.get("created_at"):
+        if stars >= config.GROUP_MIN_STARS and hardly_forked(stars, forks) and row and row.get("created_at"):
             peers[row["created_at"][:10], row.get("language") or "no language"].append((stars, repo_id))
     found = {}
     for (day, language), members in peers.items():
@@ -36,5 +40,5 @@ def find(snapshot: dict[str, tuple[int, int]], registry: dict[str, dict]) -> dic
 
 
 def load(data_dir: Path) -> dict[str, str]:
-    """Everything ever recorded as grouped. A repository stays grouped once it has been found."""
+    """Everything ever recorded as grouped, whatever happened to the repository since."""
     return {row["id"]: row.get("group", "") for row in store.read_jsonl(data_dir / GROUPS) if row.get("id")}

@@ -165,8 +165,10 @@ def _series(snapshots: Snapshots, index: int, ids: set[str]) -> dict[str, list]:
 
 def _latest(snapshots: Snapshots, index: int, rows: list[dict], flagged: dict,
             trending: dict, stamp: str, grouped: dict) -> dict:
-    # Coordinated groups must not crowd real candidates out of the limited list.
-    rows = [row for row in rows if row["id"] not in grouped or row["id"] in trending]
+    # Coordinated groups must not crowd real candidates out of the limited list. A repo
+    # caught by chance returns once people fork it or it reaches Trending.
+    rows = [row for row in rows if row["id"] not in grouped or row["id"] in trending
+            or not groups.hardly_forked(row["stars"], row["forks"])]
     rows = sorted(rows, key=lambda row: (not row["breakout"], -row["acceleration"], row["id"]))[:config.CANDIDATE_LIMIT]
     series = _series(snapshots, index, {row["id"] for row in rows})
     for row in rows:
