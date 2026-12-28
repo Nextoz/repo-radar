@@ -546,7 +546,9 @@ detect/flags.jsonl          append-only, live alerts only:
                             {"id","name","signal_at","issued_at","detector_version","snapshot",
                              "stage","stars","gain_24h","baseline","baseline_source",
                              "acceleration","reason"}
-detect/replay/flags.jsonl   the same shape, from replays of old snapshots; never lead-time evidence
+detect/groups.jsonl         append-only, one line per repo in a coordinated-looking group:
+                            {"id","group","found_at","snapshot"}
+detect/replay/flags.jsonl   the same shape as flags.jsonl, from replays of old snapshots; never lead-time evidence
 detect/runs.jsonl           one summary per run
 ```
 

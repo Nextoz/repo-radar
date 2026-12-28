@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import config, store
+from . import config, groups, store
 
 # 2 (8 Dec): the lifetime baseline is used only for young repos. On real data it
 # flagged 314 repo-snapshots of older repos whose 7-day pace showed normal growth.
@@ -164,7 +164,9 @@ def _series(snapshots: Snapshots, index: int, ids: set[str]) -> dict[str, list]:
 
 
 def _latest(snapshots: Snapshots, index: int, rows: list[dict], flagged: dict,
-            trending: dict, stamp: str) -> dict:
+            trending: dict, stamp: str, grouped: dict) -> dict:
+    # Coordinated groups must not crowd real candidates out of the limited list.
+    rows = [row for row in rows if row["id"] not in grouped or row["id"] in trending]
     rows = sorted(rows, key=lambda row: (not row["breakout"], -row["acceleration"], row["id"]))[:config.CANDIDATE_LIMIT]
     series = _series(snapshots, index, {row["id"] for row in rows})
     for row in rows:
@@ -224,6 +226,8 @@ def run(data_dir: Path, *, replay: bool = False,
         flag["id"]: flag["signal_at"] if replay else flag["issued_at"]
         for flag in store.read_jsonl(flags_file) if flag.get("detector_version") == DETECTOR_VERSION
     }
+    grouped = {} if replay else groups.load(data_dir)
+    new_grouped = []
     new_flags = []
     active = {} if initial else state.get("active", {})
     for index in range(start, end + 1):
@@ -232,6 +236,11 @@ def run(data_dir: Path, *, replay: bool = False,
             active = {}
             continue
         rows = _rank(snapshots, index, registry, created)
+        if not replay:
+            for repo_id, label in groups.find(snapshots.read(index), registry).items():
+                if repo_id not in grouped:
+                    grouped[repo_id] = label
+                    new_grouped.append({"id": repo_id, "group": label, "found_at": store.iso(moment), "snapshot": name})
         # A qualification only carries forward while the repo is present and qualifies.
         held = {}
         for row in rows:
@@ -261,7 +270,9 @@ def run(data_dir: Path, *, replay: bool = False,
         active = held
 
     stamp = store.iso(snapshots.times[end]) if replay else store.iso(clock())
-    latest = _latest(snapshots, end, rows, flagged, trending, stamp)
+    latest = _latest(snapshots, end, rows, flagged, trending, stamp, grouped)
+    if new_grouped:
+        store.append_jsonl(data_dir / groups.GROUPS, new_grouped)
     if new_flags:
         store.append_jsonl(flags_file, new_flags)
     _write_json(target / "latest.json", latest)
