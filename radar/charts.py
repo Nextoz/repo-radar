@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from statistics import median
 
@@ -14,9 +14,9 @@ RING = 172          # scope radius at which Trending first showed a repository
 RING_HOURS = 48     # hours drawn before a spoke is cut short and marked with a dot
 RING_PER_HOUR = 1.98
 SPAN_HOURS = 48     # half-width of the lead-time axis
-ORDER = ("early", "ambiguous", "late", "missed", "unwatched")
+ORDER = ("early", "ambiguous", "late", "unclassifiable", "missed", "unwatched")
 GROUP_LABELS = {"early": "ahead", "ambiguous": "unclear", "late": "behind",
-                "missed": "missed", "unwatched": "not watched"}
+                "unclassifiable": "time unknown", "missed": "missed", "unwatched": "not watched"}
 
 
 def text(value: object) -> str:
@@ -32,7 +32,7 @@ def parse(stamp: str | None) -> datetime | None:
 
 def short(stamp: str | None) -> str:
     instant = parse(stamp)
-    return f"{instant:%d %b %H:%M}" if instant else "—"
+    return f"{instant.day} {instant:%b %H:%M}" if instant else "—"
 
 
 def bounds(alert: dict) -> tuple[float, float] | None:
@@ -217,7 +217,7 @@ def breakout_map(alerts: list[dict], variant: str) -> str:
         tx, ty = (cx - (110 if phone else 300), cy - (90 if phone else 120))
         note = (f'<g class="note" data-d="{group[0]["issued_at"][:10]}"><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius}"/>'
                 f'<path d="M{cx - radius * .7:.1f} {cy - radius * .72:.1f}L{tx + 40:.1f} {ty + 24:.1f}"/>'
-                f'<text x="{tx:.1f}" y="{ty:.1f}">{len(group)} look-alikes<tspan x="{tx:.1f}" dy="17">in one run, {day:%d %b}</tspan></text></g>')
+                f'<text x="{tx:.1f}" y="{ty:.1f}">{len(group)} look-alikes<tspan x="{tx:.1f}" dy="17">in one run, {day.day} {day:%b}</tspan></text></g>')
     label = (f"{len(points):,} alerts by usual stars per day and stars gained in 24 hours. "
              "All sit on or above the detector's threshold line.")
     losing = "" if phone else f'<text class="zone" x="{left + 10}" y="48">was losing stars before the alert</text>'
@@ -226,7 +226,7 @@ def breakout_map(alerts: list[dict], variant: str) -> str:
             f'<path class="rule" d="{path}"/><text class="rulelab" x="{left + 8}" y="{start[1] + 16:.1f}">the radar’s rule</text>'
             f'<text class="zone end" x="{width - 20}" y="{base_y - 10}">{"not flagged" if phone else "below the line: not flagged"}</text>'
             f'{dots}{note}<circle class="pick" r="{8 if not phone else 7}" cx="-20" cy="-20"/>'
-            f'<text class="axis end" x="{width - 14}" y="{height - 6}">usual stars a day →</text><text class="axis" x="0" y="14">↑ stars gained in 24 h</text></svg>')
+            f'<text class="axis end" x="{width - 14}" y="{height - 6}">usual stars a day →</text><text class="axis" x="0" y="14">↑ stars gained per 24 h, estimated</text></svg>')
 
 
 def map_data(alerts: list[dict]) -> dict:
@@ -283,7 +283,7 @@ def strip(row: dict, start: datetime, finish: datetime) -> str:
     if flag and start <= flag <= finish:
         x = (flag - start).total_seconds() / max((finish - start).total_seconds(), 1) * 100
         mark = f'<path class="fl" d="M{x:.2f} 0V100"/>'
-    label = (f"Stars from {points[0][1]:,} on {points[0][0]:%d %b} to {points[-1][1]:,} on {points[-1][0]:%d %b}. "
+    label = (f"Stars from {points[0][1]:,} on {points[0][0].day} {points[0][0]:%b} to {points[-1][1]:,} on {points[-1][0].day} {points[-1][0]:%b}. "
              f"Lowest {low:,}, highest {high:,}.")
     return (f'<div class="strip" role="img" aria-label="{text(label)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
             f'{area}<path class="old" d="{_line(coords[:split + 1])}"/>'
@@ -296,14 +296,15 @@ def history(row: dict) -> str:
     points = series(row)
     if len(points) < 2 or points[0][0] == points[-1][0]:
         return '<p class="soft">Waiting for more star observations.</p>'
-    start, finish = points[0][0], points[-1][0]
+    start, last = points[0][0], points[-1][0]
+    finish = max(last, parse(row.get("first_flagged_at")) or last)
     split = _window(row, points)
     begin, base_stars = points[split]
-    expected = base_stars + (row.get("baseline") or 0) * (finish - begin).total_seconds() / 86400
+    expected = base_stars + (row.get("baseline") or 0) * (last - begin).total_seconds() / 86400
     values = [stars for _, stars in points] + [expected]
     low, high = min(values), max(values)
     coords = _percent(points, start, finish, low, high)
-    usual = _percent([points[split], (finish, expected)], start, finish, low, high)
+    usual = _percent([points[split], (last, expected)], start, finish, low, high)
     gap = f'<path class="gap" d="{_line(coords[split:])}L{usual[1][0]:.2f} {usual[1][1]:.2f}L{usual[0][0]:.2f} {usual[0][1]:.2f}Z"/>'
     ticks = []
     for part in range(5):
@@ -314,15 +315,15 @@ def history(row: dict) -> str:
     dates = []
     for part in range(5):
         when = start + (finish - start) * part / 4
-        dates.append(f'<span style="left:{part * 25}%">{when:%d %b}</span>')
+        dates.append(f'<span style="left:{part * 25}%">{when.day} {when:%b}</span>')
     events = []
     for key, title, kind in (("first_flagged_at", "Radar alert", "radar"), ("trending_first_seen", "Seen on Trending", "trend")):
         instant = parse(row.get(key))
         if instant and start <= instant <= finish:
             x = (instant - start).total_seconds() / (finish - start).total_seconds() * 100
-            side = " flip" if x > 60 else ""
-            events.append(f'<div class="ev {kind}{side}" style="left:{x:.2f}%"><span>{title} · {instant:%d %b %H:%M}</span></div>')
-    data = ";".join(f"{x:.2f},{y:.2f},{stars},{when:%d %b %H:%M}" for (x, y), (when, stars) in zip(coords, points))
+            side = " flip" if x > 45 else ""
+            events.append(f'<div class="ev {kind}{side}" style="left:{x:.2f}%"><span>{title} · {instant.day} {instant:%b %H:%M}</span></div>')
+    data = ";".join(f"{x:.2f},{y:.2f},{stars},{when.day} {when:%b %H:%M}" for (x, y), (when, stars) in zip(coords, points))
     label = f"Stars from {points[0][1]:,} to {points[-1][1]:,}. Observed range {min(values[:-1]):,} to {max(values[:-1]):,}."
     return (f'<div class="big" role="img" aria-label="{text(label)}"><div class="ys" aria-hidden="true">{"".join(ticks)}</div>'
             f'<div class="plot" data-p="{text(data)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{lines}{gap}'
@@ -339,7 +340,7 @@ def intervals(alerts: list[dict], link) -> str:
     blocks = []
     for kind, title in (("early", "Radar was ahead"), ("ambiguous", "Too close to call"), ("late", "Radar was behind")):
         rows = sorted((row for row in alerts if row["classification"] == kind and bounds(row)),
-                      key=lambda row: abs(bounds(row)[0]), reverse=True)
+                      key=lambda row: min(map(abs, bounds(row))))
         if not rows:
             continue
         items = []
@@ -368,7 +369,10 @@ def field(alerts: list[dict], day_link) -> str:
     days = defaultdict(list)
     for row in alerts:
         days[row["issued_at"][:10]].append(row)
-    rows = []
+    rows, stamps = [], sorted(days)
+    first = datetime.strptime(stamps[0], "%Y-%m-%d")
+    for offset in range((datetime.strptime(stamps[-1], "%Y-%m-%d") - first).days):
+        days[f"{first + timedelta(days=offset):%Y-%m-%d}"]  # a day without alerts keeps its row
     rank = {"early": 0, "ambiguous": 1, "late": 2, "unclassifiable": 3}
     for day, items in sorted(days.items(), reverse=True):
         items.sort(key=lambda row: (rank.get(row["classification"], 4), bool(row.get("burst"))))
@@ -376,5 +380,5 @@ def field(alerts: list[dict], day_link) -> str:
         for row in items:
             kind = row["classification"] if row["classification"] != "pending" else ("burst" if row.get("burst") else "none")
             marks.append(f'<i class="{kind}"></i>')
-        rows.append(f'<li>{day_link(day)}<span class="ct">{len(items):,}</span><span class="ce" aria-hidden="true">{"".join(marks)}</span></li>')
+        rows.append(f'<li>{day_link(day, bool(items))}<span class="ct">{len(items):,}</span><span class="ce" aria-hidden="true">{"".join(marks)}</span></li>')
     return f'<ol class="fd">{"".join(rows)}</ol>'

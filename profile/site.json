@@ -1,5 +1,6 @@
 {
   "brand": "~/karpov",
+  "site_url": "https://radar.karpov.dk",
   "home_url": "https://karpov.dk/en/",
   "owner": "Evgeny Karpov",
   "tagline": "Freelance AI and DevOps consultant in Copenhagen",
