@@ -43,3 +43,9 @@ CATEGORIES = (
 )
 SUBSTANCE = ("real-tool", "library", "thin-wrapper", "demo", "list-or-docs", "hype", "unclear")
 FOR_YOU_MIN_FIT = 60  # AI-estimated fit needed to appear in the For you lane
+
+# Coordinated groups (groups.py): this many hardly forked repos with one birthday, one language and nearly equal stars.
+GROUP_MIN_REPOS = 30
+GROUP_MIN_STARS = 50
+GROUP_STAR_SPREAD = 0.2
+GROUP_MAX_FORK_RATIO = 0.01
